@@ -278,6 +278,8 @@ export async function createInvoice(args: {
   payment_reference: string;
   items: { product_id: string; packs: number; units: number; unit_price: number; tier: string }[];
   paid_amount?: number;
+  paid_cash?: number;
+  paid_momo?: number;
   created_by: string;
 }): Promise<{ id: string; offline: boolean; client_ref: string }> {
   const clientRef = generateClientRef();
@@ -301,6 +303,8 @@ export async function createInvoice(args: {
       p_created_by: args.created_by,
       p_paid_amount: args.paid_amount ?? null,
       p_client_ref: clientRef,
+      p_paid_cash: args.paid_cash ?? null,
+      p_paid_momo: args.paid_momo ?? null,
     });
     if (error) throw new Error(error.message);
     return { id: data as string, offline: false, client_ref: clientRef };
@@ -339,6 +343,24 @@ export async function returnInvoice(invoiceId: string, createdBy: string) {
     p_created_by: createdBy,
   });
   if (error) throw new Error(error.message);
+}
+
+export async function returnInvoiceItems(args: {
+  caller: string;
+  invoice_id: string;
+  items: { invoice_item_id: string; return_units: number }[];
+  refund_method: 'cash' | 'mobile_money';
+  note: string;
+}) {
+  const { data, error } = await supabase.rpc('return_invoice_items', {
+    p_caller: args.caller,
+    p_invoice_id: args.invoice_id,
+    p_items: args.items,
+    p_refund_method: args.refund_method,
+    p_note: args.note,
+  });
+  if (error) throw new Error(error.message);
+  return Number(data) || 0;
 }
 
 export async function deleteInvoice(invoiceId: string, createdBy: string) {
@@ -411,6 +433,8 @@ export async function syncOfflineQueue(): Promise<{ synced: number; failed: numb
           p_created_by: op.payload.created_by,
           p_paid_amount: op.payload.paid_amount ?? null,
           p_client_ref: op.client_ref,
+          p_paid_cash: op.payload.paid_cash ?? null,
+          p_paid_momo: op.payload.paid_momo ?? null,
         });
         if (error) throw new Error(error.message);
       } else if (op.kind === 'settle_debt') {
@@ -444,6 +468,7 @@ export async function ledgerManual(args: {
   amount: number;
   description: string;
   created_by: string;
+  category?: string;
 }) {
   const { error } = await supabase.rpc('ledger_manual', {
     p_caller: args.caller,
@@ -452,6 +477,7 @@ export async function ledgerManual(args: {
     p_amount: args.amount,
     p_description: args.description,
     p_created_by: args.created_by,
+    p_category: args.category ?? 'other',
   });
   if (error) throw new Error(error.message);
 }
@@ -463,6 +489,7 @@ export async function ledgerUpdateManual(args: {
   entry_type: string;
   amount: number;
   description: string;
+  category?: string;
 }) {
   const { error } = await supabase.rpc('ledger_update_manual', {
     p_caller: args.caller,
@@ -471,6 +498,7 @@ export async function ledgerUpdateManual(args: {
     p_entry_type: args.entry_type,
     p_amount: args.amount,
     p_description: args.description,
+    p_category: args.category ?? 'other',
   });
   if (error) throw new Error(error.message);
 }
@@ -500,6 +528,8 @@ export async function closeDay(args: {
   actual_momo: number;
   notes: string;
   created_by: string;
+  opening_cash?: number;
+  opening_momo?: number;
 }) {
   const { error } = await supabase.rpc('close_day', {
     p_caller: args.caller,
@@ -510,6 +540,8 @@ export async function closeDay(args: {
     p_actual_momo: args.actual_momo,
     p_notes: args.notes,
     p_created_by: args.created_by,
+    p_opening_cash: args.opening_cash ?? 0,
+    p_opening_momo: args.opening_momo ?? 0,
   });
   if (error) throw new Error(error.message);
 }

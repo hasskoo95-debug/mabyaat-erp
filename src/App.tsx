@@ -518,6 +518,7 @@ export default function App() {
                 invoices={data.invoices}
                 cashBalance={cashBalance}
                 momoBalance={momoBalance}
+                isAdmin={isAdmin}
                 goTo={setTab}
               />
             )}
@@ -565,7 +566,13 @@ export default function App() {
               />
             )}
             {tab === 'reports' && (
-              <Reports lang={lang} invoices={data.invoices} ledger={data.ledger} />
+              <Reports
+                lang={lang}
+                invoices={data.invoices}
+                ledger={data.ledger}
+                settings={settings}
+                isAdmin={isAdmin}
+              />
             )}
             {tab === 'users' && isAdmin && (
               <Users

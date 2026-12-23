@@ -25,10 +25,20 @@ interface Props {
   invoices: Invoice[];
   cashBalance: number;
   momoBalance: number;
+  isAdmin: boolean;
   goTo: (tab: TabKey) => void;
 }
 
-export default function Dashboard({ lang, products, customers, invoices, cashBalance, momoBalance, goTo }: Props) {
+export default function Dashboard({
+  lang,
+  products,
+  customers,
+  invoices,
+  cashBalance,
+  momoBalance,
+  isAdmin,
+  goTo,
+}: Props) {
   const t = (k: Parameters<typeof T>[1]) => T(lang, k);
   const bounds = dayBounds(todayISO());
 
@@ -70,7 +80,9 @@ export default function Dashboard({ lang, products, customers, invoices, cashBal
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label={t('todaySales')} value={fmtMoney(lang, todaySales)} icon={<LayoutDashboard className="w-5 h-5" />} tone="teal" />
         <StatCard label={t('totalDebt')} value={fmtMoney(lang, totalDebt)} icon={<HandCoins className="w-5 h-5" />} tone="rose" />
-        <StatCard label={t('inventoryValue')} value={fmtMoney(lang, inventoryValue)} icon={<Boxes className="w-5 h-5" />} tone="amber" />
+        {isAdmin && (
+          <StatCard label={t('inventoryValue')} value={fmtMoney(lang, inventoryValue)} icon={<Boxes className="w-5 h-5" />} tone="amber" />
+        )}
         <StatCard label={t('cashBalance')} value={fmtMoney(lang, cashBalance)} icon={<Wallet className="w-5 h-5" />} tone="emerald" />
         <StatCard label={t('mobileMoneyBalance')} value={fmtMoney(lang, momoBalance)} icon={<Landmark className="w-5 h-5" />} tone="sky" />
         <StatCard label={t('totalBalance')} value={fmtMoney(lang, cashBalance + momoBalance)} icon={<ShieldCheck className="w-5 h-5" />} tone="teal" />

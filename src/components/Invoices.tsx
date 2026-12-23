@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ShoppingCart,
   Plus,
@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   ReceiptText,
   HandCoins,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   Card,
@@ -34,9 +35,15 @@ import {
 } from './DocumentLayout';
 import { t as T, fmtMoney, fmtDate, fmtNumber } from '../lib/i18n';
 import { friendlyError } from '../lib/supabase';
-import { createInvoice, fetchInvoiceById, returnInvoice, deleteInvoice } from '../lib/api';
+import {
+  createInvoice,
+  fetchInvoiceById,
+  returnInvoiceItems,
+  deleteInvoice,
+} from '../lib/api';
 import { downloadCsv, openWhatsApp, printArea, todayISO } from '../lib/helpers';
 import type {
+  AccountType,
   AppUser,
   CompanySettings,
   Customer,
@@ -94,39 +101,77 @@ export default function Invoices({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [momoRef, setMomoRef] = useState('');
   const [discountPercent, setDiscountPercent] = useState('0');
-  const [paidNow, setPaidNow] = useState('');
+  const [paidCash, setPaidCash] = useState('');
+  const [paidMomo, setPaidMomo] = useState('');
 
   const [printing, setPrinting] = useState<Invoice | null>(null);
   const [printingOfflineRef, setPrintingOfflineRef] = useState<string | null>(null);
   const [printMode, setPrintMode] = useState<'a4' | 'thermal'>('a4');
   const [showCollect, setShowCollect] = useState(false);
 
+  // Partial / item-level return state
+  const [returnInv, setReturnInv] = useState<Invoice | null>(null);
+  const [returnQtys, setReturnQtys] = useState<Record<string, string>>({});
+  const [refundMethod, setRefundMethod] = useState<AccountType>('cash');
+  const [returnNote, setReturnNote] = useState('');
+  const [returnError, setReturnError] = useState('');
+  const [returnBusy, setReturnBusy] = useState(false);
+
   const customer = customers.find((c) => c.id === customerId) ?? null;
 
   const lineCalc = (line: Line) => {
     const p = products.find((x) => x.id === line.product_id);
-    if (!p) return { qtyUnits: 0, unitPrice: 0, subtotal: 0, stock: 0 };
-    const n = Math.max(0, Number(line.qty) || 0);
-    const qtyUnits = line.mode === 'pack' ? n * p.units_per_pack : Math.floor(n);
+    if (!p) return { qtyUnits: 0, unitPrice: 0, subtotal: 0, stock: 0, name: '' };
+    const n = Math.max(0, Math.floor(Number(line.qty) || 0));
+    const qtyUnits = line.mode === 'pack' ? n * p.units_per_pack : n;
     const unitPrice = line.tier === 'warehouse' ? p.warehouse_price : p.regular_price;
-    return { qtyUnits, unitPrice, subtotal: qtyUnits * unitPrice, stock: p.stock_units };
+    return { qtyUnits, unitPrice, subtotal: qtyUnits * unitPrice, stock: p.stock_units, name: p.name };
   };
+
+  // Aggregate requested units per product to block negative stock even if the same product appears twice
+  const requestedByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of lines) {
+      if (!l.product_id) continue;
+      const units = lineCalc(l).qtyUnits;
+      map.set(l.product_id, (map.get(l.product_id) ?? 0) + units);
+    }
+    return map;
+  }, [lines, products]);
+
+  const stockViolations = useMemo(() => {
+    const list: { name: string; requested: number; available: number }[] = [];
+    for (const [pid, req] of requestedByProduct.entries()) {
+      const p = products.find((x) => x.id === pid);
+      if (p && req > p.stock_units) {
+        list.push({ name: p.name, requested: req, available: p.stock_units });
+      }
+    }
+    return list;
+  }, [requestedByProduct, products]);
 
   const subtotal = lines.reduce((s, l) => s + lineCalc(l).subtotal, 0);
   const discount = Math.round(
     (subtotal * Math.min(100, Math.max(0, Number(discountPercent) || 0))) / 100,
   );
   const total = subtotal - discount;
-  const paidNowNum = Math.max(0, Number(paidNow) || 0);
-  const remainingDebt = Math.max(0, total - paidNowNum);
-  const partialInvalid = paymentMethod === 'partial' && (paidNowNum <= 0 || paidNowNum >= total);
+
+  const paidCashNum = Math.max(0, Number(paidCash) || 0);
+  const paidMomoNum = Math.max(0, Number(paidMomo) || 0);
+  const totalPaidPartial = paidCashNum + paidMomoNum;
+  const remainingDebt =
+    paymentMethod === 'credit'
+      ? total
+      : paymentMethod === 'partial'
+        ? Math.max(0, total - totalPaidPartial)
+        : 0;
+  const partialInvalid = paymentMethod === 'partial' && totalPaidPartial > total;
 
   const creditLimitExceeded =
     !!customer &&
-    (paymentMethod === 'credit' || paymentMethod === 'partial') &&
+    remainingDebt > 0 &&
     customer.credit_limit > 0 &&
-    customer.unpaid_debt + (paymentMethod === 'credit' ? total : remainingDebt) >
-      customer.credit_limit;
+    customer.unpaid_debt + remainingDebt > customer.credit_limit;
 
   const resetBuilder = () => {
     lineKey = 1;
@@ -135,7 +180,8 @@ export default function Invoices({
     setPaymentMethod('cash');
     setMomoRef('');
     setDiscountPercent('0');
-    setPaidNow('');
+    setPaidCash('');
+    setPaidMomo('');
   };
 
   const openBuilder = () => {
@@ -146,6 +192,23 @@ export default function Invoices({
 
   const customerPhone = (id: string) => customers.find((c) => c.id === id)?.phone ?? '';
 
+  const getCashPart = (inv: Invoice) => {
+    if (inv.paid_cash != null && inv.paid_momo != null && (inv.paid_cash > 0 || inv.paid_momo > 0)) {
+      return inv.paid_cash;
+    }
+    if (inv.payment_method === 'cash') return inv.total;
+    if (inv.payment_method === 'partial') return inv.paid_amount;
+    return 0;
+  };
+
+  const getMomoPart = (inv: Invoice) => {
+    if (inv.paid_cash != null && inv.paid_momo != null && (inv.paid_cash > 0 || inv.paid_momo > 0)) {
+      return inv.paid_momo;
+    }
+    if (inv.payment_method === 'mobile_money') return inv.total;
+    return 0;
+  };
+
   const submit = async () => {
     setError('');
     if (!customerId) {
@@ -153,7 +216,7 @@ export default function Invoices({
       return;
     }
     const items = lines
-      .filter((l) => l.product_id && Number(l.qty) > 0)
+      .filter((l) => l.product_id && Math.floor(Number(l.qty) || 0) > 0)
       .map((l) => {
         const c = lineCalc(l);
         return {
@@ -168,10 +231,30 @@ export default function Invoices({
       setError(t('emptyCart'));
       return;
     }
-    if (partialInvalid) {
-      setError(t('invalidPartial'));
+    if (stockViolations.length > 0) {
+      const v = stockViolations[0];
+      setError(`${t('insufficientStockWarning')}: ${v.name} (${t('available')}: ${v.available})`);
       return;
     }
+    if (partialInvalid) {
+      setError(t('mixedInvalid'));
+      return;
+    }
+
+    const finalPaidCash =
+      paymentMethod === 'cash'
+        ? total
+        : paymentMethod === 'partial'
+          ? paidCashNum
+          : 0;
+    const finalPaidMomo =
+      paymentMethod === 'mobile_money'
+        ? total
+        : paymentMethod === 'partial'
+          ? paidMomoNum
+          : 0;
+    const finalPaidAmount = finalPaidCash + finalPaidMomo;
+
     setBusy(true);
     try {
       const res = await createInvoice({
@@ -180,7 +263,9 @@ export default function Invoices({
         discount_percent: Math.min(100, Math.max(0, Number(discountPercent) || 0)),
         payment_reference: momoRef.trim(),
         items,
-        paid_amount: paymentMethod === 'partial' ? paidNowNum : undefined,
+        paid_amount: finalPaidAmount,
+        paid_cash: paymentMethod === 'partial' ? paidCashNum : undefined,
+        paid_momo: paymentMethod === 'partial' ? paidMomoNum : undefined,
         created_by: currentUser.username,
       });
       setShowBuilder(false);
@@ -201,17 +286,14 @@ export default function Invoices({
             discount_percent: Number(discountPercent) || 0,
             discount_amount: discount,
             total,
-            paid_amount:
-              paymentMethod === 'partial'
-                ? paidNowNum
-                : paymentMethod === 'credit'
-                  ? 0
-                  : total,
+            paid_amount: finalPaidAmount,
+            paid_cash: finalPaidCash,
+            paid_momo: finalPaidMomo,
             created_by: currentUser.username,
             returned_at: null,
             created_at: new Date().toISOString(),
             items: lines
-              .filter((l) => l.product_id && Number(l.qty) > 0)
+              .filter((l) => l.product_id && Math.floor(Number(l.qty) || 0) > 0)
               .map((l) => {
                 const p = products.find((x) => x.id === l.product_id)!;
                 const c = lineCalc(l);
@@ -222,6 +304,7 @@ export default function Invoices({
                   packs: l.mode === 'pack' ? Math.floor(Number(l.qty)) : 0,
                   units: l.mode === 'unit' ? Math.floor(Number(l.qty)) : 0,
                   total_units: c.qtyUnits,
+                  returned_units: 0,
                   tier: l.tier,
                   unit_price: c.unitPrice,
                   cost_price: p.cost_price,
@@ -238,50 +321,6 @@ export default function Invoices({
       const saved = await fetchInvoiceById(res.id).catch(() => null);
       if (saved) {
         setPrinting(saved);
-      } else {
-        const cust = customers.find((c) => c.id === customerId);
-        if (cust) {
-          setPrinting({
-            id: res.id,
-            number: invoices.length > 0 ? invoices[0].number + 1 : 1,
-            customer_id: cust.id,
-            customer_name: cust.name,
-            shop_name: cust.shop_name,
-            payment_method: paymentMethod,
-            payment_reference: momoRef.trim(),
-            subtotal,
-            discount_percent: Number(discountPercent) || 0,
-            discount_amount: discount,
-            total,
-            paid_amount:
-              paymentMethod === 'partial'
-                ? paidNowNum
-                : paymentMethod === 'credit'
-                  ? 0
-                  : total,
-            created_by: currentUser.username,
-            returned_at: null,
-            created_at: new Date().toISOString(),
-            items: lines
-              .filter((l) => l.product_id && Number(l.qty) > 0)
-              .map((l) => {
-                const p = products.find((x) => x.id === l.product_id)!;
-                const c = lineCalc(l);
-                return {
-                  product_id: p.id,
-                  product_name: p.name,
-                  product_code: p.product_code,
-                  packs: l.mode === 'pack' ? Math.floor(Number(l.qty)) : 0,
-                  units: l.mode === 'unit' ? Math.floor(Number(l.qty)) : 0,
-                  total_units: c.qtyUnits,
-                  tier: l.tier,
-                  unit_price: c.unitPrice,
-                  cost_price: p.cost_price,
-                  line_subtotal: c.subtotal,
-                };
-              }),
-          });
-        }
       }
     } catch (e) {
       setError(friendlyError((e as Error).message, lang));
@@ -290,14 +329,58 @@ export default function Invoices({
     }
   };
 
-  const doReturn = async (inv: Invoice) => {
-    if (!confirm(t('returnConfirm'))) return;
-    setError('');
+  const openReturnModal = (inv: Invoice) => {
+    setReturnInv(inv);
+    const map: Record<string, string> = {};
+    for (const it of inv.items ?? []) {
+      if (it.id) map[it.id] = '0';
+    }
+    setReturnQtys(map);
+    setRefundMethod(getMomoPart(inv) > getCashPart(inv) ? 'mobile_money' : 'cash');
+    setReturnNote('');
+    setReturnError('');
+  };
+
+  const submitReturn = async () => {
+    if (!returnInv) return;
+    setReturnError('');
+    const items = (returnInv.items ?? [])
+      .filter((it) => it.id)
+      .map((it) => ({
+        invoice_item_id: it.id!,
+        return_units: Math.max(0, Math.floor(Number(returnQtys[it.id!] || 0))),
+        max: Math.max(0, it.total_units - (it.returned_units ?? 0)),
+        name: it.product_name,
+      }))
+      .filter((x) => x.return_units > 0);
+
+    if (items.length === 0) {
+      setReturnError(t('emptyCart'));
+      return;
+    }
+    const over = items.find((x) => x.return_units > x.max);
+    if (over) {
+      setReturnError(`${t('returnableQty')}: ${over.name} (${over.max})`);
+      return;
+    }
+    setReturnBusy(true);
     try {
-      await returnInvoice(inv.id, currentUser.username);
+      await returnInvoiceItems({
+        caller: currentUser.username,
+        invoice_id: returnInv.id,
+        items: items.map(({ invoice_item_id, return_units }) => ({
+          invoice_item_id,
+          return_units,
+        })),
+        refund_method: refundMethod,
+        note: returnNote.trim(),
+      });
+      setReturnInv(null);
       await reload();
     } catch (e) {
-      setError(friendlyError((e as Error).message, lang));
+      setReturnError(friendlyError((e as Error).message, lang));
+    } finally {
+      setReturnBusy(false);
     }
   };
 
@@ -321,8 +404,11 @@ export default function Invoices({
           ? t('partial')
           : t('credit');
 
-  const invoiceText = (inv: Invoice) =>
-    [
+  const invoiceText = (inv: Invoice) => {
+    const cPart = getCashPart(inv);
+    const mPart = getMomoPart(inv);
+    const rem = Math.max(inv.total - (cPart + mPart), 0);
+    return [
       `${t('appName')} — ${t('invoice')} ${formatInvoiceNumber(inv.number)}`,
       `${t('date')}: ${fmtDate(lang, inv.created_at)}`,
       `${t('customerName')}: ${inv.customer_name}${inv.shop_name ? ` (${inv.shop_name})` : ''}`,
@@ -337,11 +423,13 @@ export default function Invoices({
       `${t('subtotal')}: ${fmtMoney(lang, inv.subtotal)}`,
       `${t('discount')}: ${fmtMoney(lang, inv.discount_amount)}`,
       `${t('total')}: ${fmtMoney(lang, inv.total)}`,
-      `${t('paidNow')}: ${fmtMoney(lang, inv.paid_amount)}`,
-      `${t('remainingDebt')}: ${fmtMoney(lang, Math.max(inv.total - inv.paid_amount, 0))}`,
+      ...(cPart > 0 ? [`${t('paidCashNow')}: ${fmtMoney(lang, cPart)}`] : []),
+      ...(mPart > 0 ? [`${t('paidMomoNow')}: ${fmtMoney(lang, mPart)}`] : []),
+      `${t('remainingDebt')}: ${fmtMoney(lang, rem)}`,
       `${t('paymentMethod')}: ${methodLabel(inv.payment_method)}`,
       `${t('createdBy')}: ${inv.created_by}`,
     ].join('\n');
+  };
 
   const filteredInvoices = (() => {
     const q = search.trim().toLowerCase();
@@ -374,25 +462,31 @@ export default function Invoices({
         t('subtotal'),
         t('discount'),
         t('total'),
-        t('paidNow'),
+        t('paidCashNow'),
+        t('paidMomoNow'),
         t('remainingDebtLabel'),
         t('createdBy'),
         t('status'),
       ],
-      invoices.map((inv) => [
-        formatInvoiceNumber(inv.number),
-        fmtDate(lang, inv.created_at),
-        inv.customer_name,
-        inv.shop_name,
-        methodLabel(inv.payment_method),
-        inv.subtotal,
-        inv.discount_amount,
-        inv.total,
-        inv.paid_amount,
-        Math.max(inv.total - inv.paid_amount, 0),
-        inv.created_by,
-        inv.returned_at ? t('returned') : '',
-      ]),
+      invoices.map((inv) => {
+        const cPart = getCashPart(inv);
+        const mPart = getMomoPart(inv);
+        return [
+          formatInvoiceNumber(inv.number),
+          fmtDate(lang, inv.created_at),
+          inv.customer_name,
+          inv.shop_name,
+          methodLabel(inv.payment_method),
+          inv.subtotal,
+          inv.discount_amount,
+          inv.total,
+          cPart,
+          mPart,
+          Math.max(inv.total - (cPart + mPart), 0),
+          inv.created_by,
+          inv.returned_at ? t('returned') : '',
+        ];
+      }),
     );
   };
 
@@ -452,108 +546,139 @@ export default function Invoices({
                   <th className="text-start px-4 py-3 font-medium">{t('invoiceNo')}</th>
                   <th className="text-start px-4 py-3 font-medium">{t('customerName')}</th>
                   <th className="text-start px-4 py-3 font-medium">{t('paymentType')}</th>
-                  <th className="text-start px-4 py-3 font-medium">{t('subtotal')}</th>
-                  <th className="text-start px-4 py-3 font-medium">{t('discount')}</th>
                   <th className="text-start px-4 py-3 font-medium">{t('total')}</th>
+                  <th className="text-start px-4 py-3 font-medium">{t('paidNow')}</th>
+                  <th className="text-start px-4 py-3 font-medium">{t('remainingDebtLabel')}</th>
                   <th className="text-start px-4 py-3 font-medium">{t('createdBy')}</th>
                   <th className="text-start px-4 py-3 font-medium">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredInvoices.map((inv) => (
-                  <tr
-                    key={inv.id}
-                    className={`border-b border-slate-50 hover:bg-slate-50/60 transition ${
-                      inv.returned_at ? 'opacity-50' : ''
-                    }`}
-                  >
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <p className="font-medium text-slate-800" dir="ltr">
-                        {formatInvoiceNumber(inv.number)}
-                      </p>
-                      <p className="text-xs text-slate-400">{fmtDate(lang, inv.created_at)}</p>
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-700">
-                      {inv.shop_name && <p className="font-medium">{inv.shop_name}</p>}
-                      <p className="text-xs text-slate-400">{inv.customer_name}</p>
-                    </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                          inv.payment_method === 'credit' || inv.payment_method === 'partial'
-                            ? 'bg-amber-50 text-amber-700'
-                            : inv.payment_method === 'mobile_money'
-                              ? 'bg-sky-50 text-sky-700'
-                              : 'bg-emerald-50 text-emerald-700'
-                        }`}
-                      >
-                        {methodLabel(inv.payment_method)}
-                      </span>
-                      {inv.returned_at && (
-                        <span className="ms-1 rounded-full bg-slate-100 text-slate-500 px-2 py-0.5 text-xs">
-                          {t('returned')}
+                {filteredInvoices.map((inv) => {
+                  const cPart = getCashPart(inv);
+                  const mPart = getMomoPart(inv);
+                  const paidSum = cPart + mPart;
+                  const rem = Math.max(inv.total - paidSum, 0);
+                  const hasPartialReturn = (inv.items ?? []).some(
+                    (it) => (it.returned_units ?? 0) > 0,
+                  );
+                  return (
+                    <tr
+                      key={inv.id}
+                      className={`border-b border-slate-50 hover:bg-slate-50/60 transition ${
+                        inv.returned_at ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <p className="font-medium text-slate-800" dir="ltr">
+                          {formatInvoiceNumber(inv.number)}
+                        </p>
+                        <p className="text-xs text-slate-400">{fmtDate(lang, inv.created_at)}</p>
+                      </td>
+                      <td className="px-4 py-3.5 text-slate-700">
+                        {inv.shop_name && <p className="font-medium">{inv.shop_name}</p>}
+                        <p className="text-xs text-slate-400">{inv.customer_name}</p>
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                            inv.payment_method === 'credit' || inv.payment_method === 'partial'
+                              ? 'bg-amber-50 text-amber-700'
+                              : inv.payment_method === 'mobile_money'
+                                ? 'bg-sky-50 text-sky-700'
+                                : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {methodLabel(inv.payment_method)}
                         </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap" dir="ltr">
-                      {fmtMoney(lang, inv.subtotal)}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap" dir="ltr">
-                      {fmtMoney(lang, inv.discount_amount)}
-                    </td>
-                    <td className="px-4 py-3.5 font-bold text-slate-900 whitespace-nowrap" dir="ltr">
-                      {fmtMoney(lang, inv.total)}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-500">{inv.created_by}</td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => {
-                            setPrintingOfflineRef(null);
-                            setPrinting(inv);
-                          }}
-                          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
-                          title={t('printInvoice')}
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() =>
-                            openWhatsApp(customerPhone(inv.customer_id), invoiceText(inv))
-                          }
-                          className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
-                          title={t('sendWhatsApp')}
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                        </button>
-                        {isAdmin && !inv.returned_at && (
-                          <button
-                            onClick={() => doReturn(inv)}
-                            className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition"
-                            title={t('salesReturn')}
-                          >
-                            <Undo2 className="w-4 h-4" />
-                          </button>
+                        {inv.returned_at ? (
+                          <span className="ms-1 rounded-full bg-rose-50 text-rose-700 px-2 py-0.5 text-xs">
+                            {t('returned')}
+                          </span>
+                        ) : (
+                          hasPartialReturn && (
+                            <span className="ms-1 rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 text-xs">
+                              {t('saleReturn')}
+                            </span>
+                          )
                         )}
-                        {isAdmin && !inv.returned_at && (
-                          <button
-                            onClick={() => doDelete(inv)}
-                            className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition"
-                            title={t('deleteInvoice')}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                      </td>
+                      <td className="px-4 py-3.5 font-bold text-slate-900 whitespace-nowrap" dir="ltr">
+                        {fmtMoney(lang, inv.total)}
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap text-xs">
+                        {cPart > 0 && (
+                          <span className="block text-emerald-700 font-medium" dir="ltr">
+                            {t('cash')}: {fmtMoney(lang, cPart)}
+                          </span>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                        {mPart > 0 && (
+                          <span className="block text-sky-700 font-medium" dir="ltr">
+                            {t('mobileMoney')}: {fmtMoney(lang, mPart)}
+                          </span>
+                        )}
+                        {paidSum === 0 && <span className="text-slate-400">—</span>}
+                      </td>
+                      <td
+                        className={`px-4 py-3.5 font-semibold whitespace-nowrap ${
+                          rem > 0 ? 'text-amber-700' : 'text-slate-400'
+                        }`}
+                        dir="ltr"
+                      >
+                        {rem > 0 ? fmtMoney(lang, rem) : '0'}
+                      </td>
+                      <td className="px-4 py-3.5 text-slate-500">{inv.created_by}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => {
+                              setPrintingOfflineRef(null);
+                              setPrinting(inv);
+                            }}
+                            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+                            title={t('printInvoice')}
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() =>
+                              openWhatsApp(customerPhone(inv.customer_id), invoiceText(inv))
+                            }
+                            className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
+                            title={t('sendWhatsApp')}
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                          </button>
+                          {isAdmin && !inv.returned_at && (
+                            <button
+                              onClick={() => openReturnModal(inv)}
+                              className="p-2 rounded-lg text-amber-600 hover:bg-amber-50 transition"
+                              title={t('partialReturnTitle')}
+                            >
+                              <Undo2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {isAdmin && !inv.returned_at && (
+                            <button
+                              onClick={() => doDelete(inv)}
+                              className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition"
+                              title={t('deleteInvoice')}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </Card>
 
+      {/* New Invoice Modal */}
       <Modal open={showBuilder} onClose={() => setShowBuilder(false)} title={t('newInvoice')}>
         <div className="space-y-4">
           <Field label={t('selectCustomer')}>
@@ -585,8 +710,17 @@ export default function Invoices({
               {lines.map((line) => {
                 const calc = lineCalc(line);
                 const p = products.find((x) => x.id === line.product_id);
+                const totalReqForProduct = line.product_id
+                  ? requestedByProduct.get(line.product_id) ?? 0
+                  : 0;
+                const overStock = !!p && totalReqForProduct > p.stock_units;
                 return (
-                  <div key={line.key} className="rounded-xl border border-slate-200 p-3 space-y-3">
+                  <div
+                    key={line.key}
+                    className={`rounded-xl border p-3 space-y-3 ${
+                      overStock ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <div className="flex-1">
                         <Autocomplete
@@ -697,11 +831,21 @@ export default function Invoices({
                         {fmtMoney(lang, calc.subtotal)}
                       </p>
                     </div>
+                    {overStock && p && (
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {t('insufficientStockWarning')} ({t('available')}:{' '}
+                          {fmtNumber(lang, p.stock_units)})
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
+
           <Field label={t('paymentType')}>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {(
@@ -727,25 +871,50 @@ export default function Invoices({
               ))}
             </div>
           </Field>
+
           {paymentMethod === 'partial' && (
-            <div className="grid grid-cols-2 gap-4">
-              <Field label={`${t('amountPaidNow')} (UGX)`}>
-                <input
-                  className={inputClass}
-                  type="number"
-                  min="0"
-                  value={paidNow}
-                  onChange={(e) => setPaidNow(e.target.value)}
-                />
-              </Field>
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex flex-col justify-center">
-                <p className="text-xs text-amber-700">{t('remainingDebtLabel')}</p>
-                <p className="font-bold text-amber-800" dir="ltr">
+            <div className="space-y-3 rounded-xl border border-teal-100 bg-teal-50/40 p-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label={`${t('paidCashNow')} (UGX)`}>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={paidCash}
+                    onChange={(e) => setPaidCash(e.target.value)}
+                  />
+                </Field>
+                <Field label={`${t('paidMomoNow')} (UGX)`}>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={paidMomo}
+                    onChange={(e) => setPaidMomo(e.target.value)}
+                  />
+                </Field>
+              </div>
+              {paidMomoNum > 0 && (
+                <Field label={t('momoReference')}>
+                  <input
+                    className={inputClass}
+                    dir="ltr"
+                    value={momoRef}
+                    onChange={(e) => setMomoRef(e.target.value)}
+                  />
+                </Field>
+              )}
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between text-sm">
+                <span className="text-amber-800">{t('remainingDebtLabel')}</span>
+                <strong className="text-amber-900" dir="ltr">
                   {fmtMoney(lang, remainingDebt)}
-                </p>
+                </strong>
               </div>
             </div>
           )}
+
           {paymentMethod === 'mobile_money' && (
             <Field label={t('momoReference')}>
               <input
@@ -756,6 +925,7 @@ export default function Invoices({
               />
             </Field>
           )}
+
           <Field label={t('discountPercent')}>
             <input
               className={inputClass}
@@ -766,6 +936,7 @@ export default function Invoices({
               onChange={(e) => setDiscountPercent(e.target.value)}
             />
           </Field>
+
           <div className="rounded-xl bg-slate-50 p-4 space-y-1.5 text-sm">
             <div className="flex justify-between text-slate-600">
               <span>{t('subtotal')}</span>
@@ -784,10 +955,14 @@ export default function Invoices({
             {paymentMethod === 'partial' && (
               <>
                 <div className="flex justify-between text-emerald-700 font-medium">
-                  <span>{t('paidNow')}</span>
-                  <span dir="ltr">{fmtMoney(lang, paidNowNum)}</span>
+                  <span>{t('paidCashNow')}</span>
+                  <span dir="ltr">{fmtMoney(lang, paidCashNum)}</span>
                 </div>
-                <div className="flex justify-between text-amber-700 font-medium">
+                <div className="flex justify-between text-sky-700 font-medium">
+                  <span>{t('paidMomoNow')}</span>
+                  <span dir="ltr">{fmtMoney(lang, paidMomoNum)}</span>
+                </div>
+                <div className="flex justify-between text-amber-700 font-bold">
                   <span>{t('remainingDebtLabel')}</span>
                   <span dir="ltr">{fmtMoney(lang, remainingDebt)}</span>
                 </div>
@@ -804,13 +979,107 @@ export default function Invoices({
             <Button variant="secondary" onClick={() => setShowBuilder(false)}>
               {t('cancel')}
             </Button>
-            <Button onClick={submit} disabled={busy}>
+            <Button onClick={submit} disabled={busy || stockViolations.length > 0}>
               {t('createInvoice')}
             </Button>
           </div>
         </div>
       </Modal>
 
+      {/* Partial / Item-Level Sales Return Modal */}
+      {returnInv && (
+        <Modal
+          open
+          onClose={() => setReturnInv(null)}
+          title={`${t('partialReturnTitle')} — ${formatInvoiceNumber(returnInv.number)}`}
+        >
+          <div className="space-y-4">
+            <div className="space-y-2.5">
+              {(returnInv.items ?? []).map((it) => {
+                if (!it.id) return null;
+                const avail = Math.max(0, it.total_units - (it.returned_units ?? 0));
+                return (
+                  <div
+                    key={it.id}
+                    className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-800 text-sm truncate">
+                        {it.product_name}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {t('returnableQty')}: <strong dir="ltr">{avail}</strong> /{' '}
+                        <span dir="ltr">{it.total_units}</span> ·{' '}
+                        <span dir="ltr">{fmtMoney(lang, it.unit_price)}</span>
+                      </p>
+                    </div>
+                    <input
+                      className={`${inputClass} w-24 text-center`}
+                      type="number"
+                      min="0"
+                      max={avail}
+                      disabled={avail === 0}
+                      value={returnQtys[it.id] ?? '0'}
+                      onChange={(e) =>
+                        setReturnQtys({ ...returnQtys, [it.id!]: e.target.value })
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <Field label={t('refundMethod')}>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRefundMethod('cash')}
+                  className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                    refundMethod === 'cash'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                      : 'border-slate-300 text-slate-600'
+                  }`}
+                >
+                  {t('cash')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRefundMethod('mobile_money')}
+                  className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                    refundMethod === 'mobile_money'
+                      ? 'border-sky-500 bg-sky-50 text-sky-700'
+                      : 'border-slate-300 text-slate-600'
+                  }`}
+                >
+                  {t('mobileMoney')}
+                </button>
+              </div>
+            </Field>
+
+            <Field label={t('returnNote')}>
+              <input
+                className={inputClass}
+                value={returnNote}
+                onChange={(e) => setReturnNote(e.target.value)}
+              />
+            </Field>
+
+            {returnError && <ErrorBanner message={returnError} />}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setReturnInv(null)}>
+                {t('cancel')}
+              </Button>
+              <Button variant="danger" onClick={submitReturn} disabled={returnBusy}>
+                <Undo2 className="w-4 h-4" />
+                {t('confirmReturn')}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Print Invoice Modal */}
       {printing && (
         <Modal
           open
@@ -855,7 +1124,7 @@ export default function Invoices({
               </button>
             </div>
             <div className={`print-area ${printMode === 'thermal' ? 'print-thermal' : ''}`}>
-              <div className="border-2 border-slate-800 rounded-md p-4 text-sm space-y-4 bg-white">
+              <div className="border-2 border-slate-900 rounded-md p-4 text-sm space-y-4 bg-white">
                 <DocumentHeader
                   lang={lang}
                   settings={settings}
@@ -899,27 +1168,27 @@ export default function Invoices({
                 >
                   {(printing.items ?? []).map((it, idx) => (
                     <tr key={idx}>
-                      <td className="border border-slate-300 px-2 py-1.5">
-                        <span className="font-medium text-slate-800 block">{it.product_name}</span>
+                      <td className="border border-slate-900 px-2 py-1.5">
+                        <span className="font-medium text-slate-900 block">{it.product_name}</span>
                         {it.product_code != null && (
-                          <span className="text-[10px] text-slate-400" dir="ltr">
+                          <span className="text-[10px] text-slate-600" dir="ltr">
                             #{it.product_code}
                           </span>
                         )}
                       </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center">
+                      <td className="border border-slate-900 px-2 py-1.5 text-center">
                         {it.packs > 0
                           ? `${fmtNumber(lang, it.packs)} ${t('packsCount')} (${fmtNumber(lang, it.total_units)} ${t('unitsSold')})`
                           : `${fmtNumber(lang, it.total_units)} ${t('unitsSold')}`}
                       </td>
                       <td
-                        className="border border-slate-300 px-2 py-1.5 text-center"
+                        className="border border-slate-900 px-2 py-1.5 text-center"
                         dir="ltr"
                       >
                         {fmtMoney(lang, it.unit_price)}
                       </td>
                       <td
-                        className="border border-slate-300 px-2 py-1.5 text-center font-semibold"
+                        className="border border-slate-900 px-2 py-1.5 text-center font-semibold"
                         dir="ltr"
                       >
                         {fmtMoney(lang, it.line_subtotal)}
@@ -928,31 +1197,45 @@ export default function Invoices({
                   ))}
                 </ItemsTable>
                 <TotalsBox>
-                  <div className="flex justify-between text-xs text-slate-600">
+                  <div className="flex justify-between text-xs text-slate-700">
                     <span>{t('subtotal')}</span>
                     <span dir="ltr">{fmtMoney(lang, printing.subtotal)}</span>
                   </div>
                   {printing.discount_amount > 0 && (
-                    <div className="flex justify-between text-xs text-rose-600">
+                    <div className="flex justify-between text-xs text-slate-900">
                       <span>
                         {t('discount')} ({printing.discount_percent}%)
                       </span>
                       <span dir="ltr">- {fmtMoney(lang, printing.discount_amount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between font-bold text-slate-900 text-sm pt-1 border-t border-slate-200">
+                  <div className="flex justify-between font-bold text-slate-900 text-sm pt-1 border-t border-slate-900">
                     <span>{t('total')}</span>
                     <span dir="ltr">{fmtMoney(lang, printing.total)}</span>
                   </div>
-                  <div className="flex justify-between text-xs text-emerald-700 font-medium">
-                    <span>{t('paidNow')}</span>
-                    <span dir="ltr">{fmtMoney(lang, printing.paid_amount)}</span>
-                  </div>
-                  {Math.max(printing.total - printing.paid_amount, 0) > 0 && (
-                    <div className="flex justify-between text-xs text-amber-700 font-bold">
+                  {getCashPart(printing) > 0 && (
+                    <div className="flex justify-between text-xs font-medium text-slate-900">
+                      <span>{t('paidCashNow')}</span>
+                      <span dir="ltr">{fmtMoney(lang, getCashPart(printing))}</span>
+                    </div>
+                  )}
+                  {getMomoPart(printing) > 0 && (
+                    <div className="flex justify-between text-xs font-medium text-slate-900">
+                      <span>{t('paidMomoNow')}</span>
+                      <span dir="ltr">{fmtMoney(lang, getMomoPart(printing))}</span>
+                    </div>
+                  )}
+                  {Math.max(printing.total - (getCashPart(printing) + getMomoPart(printing)), 0) > 0 && (
+                    <div className="flex justify-between text-xs font-bold text-slate-900">
                       <span>{t('remainingDebt')}</span>
                       <span dir="ltr">
-                        {fmtMoney(lang, Math.max(printing.total - printing.paid_amount, 0))}
+                        {fmtMoney(
+                          lang,
+                          Math.max(
+                            printing.total - (getCashPart(printing) + getMomoPart(printing)),
+                            0,
+                          ),
+                        )}
                       </span>
                     </div>
                   )}

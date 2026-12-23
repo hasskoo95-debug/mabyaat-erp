@@ -711,7 +711,7 @@ export default function Customers({
               </Button>
               <Button onClick={printArea}>
                 <Printer className="w-4 h-4" />
-                {t('printStatement')}
+                {t('printPdf')}
               </Button>
             </div>
           </div>

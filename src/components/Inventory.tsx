@@ -68,6 +68,14 @@ export default function Inventory({ lang, products, movements, customers, curren
   const [restockNote, setRestockNote] = useState('');
   const [restockError, setRestockError] = useState('');
   const [showLog, setShowLog] = useState(false);
+  const [logProductId, setLogProductId] = useState<string | null>(null);
+
+  const visibleMovements = logProductId
+    ? movements.filter((m) => m.product_id === logProductId)
+    : movements;
+  const logProduct = logProductId
+    ? products.find((p) => p.id === logProductId) ?? null
+    : null;
 
   const lowStock = products.filter((p) => p.min_stock_units > 0 && p.stock_units <= p.min_stock_units);
   const q = search.trim().toLowerCase();
@@ -238,7 +246,13 @@ export default function Inventory({ lang, products, movements, customers, curren
                 <FileSpreadsheet className="w-4 h-4" />
                 <span className="hidden sm:inline">{t('exportCsv')}</span>
               </Button>
-              <Button variant="secondary" onClick={() => setShowLog(true)}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setLogProductId(null);
+                  setShowLog(true);
+                }}
+              >
                 <ClipboardList className="w-4 h-4" />
                 <span className="hidden sm:inline">{t('movementLog')}</span>
               </Button>
@@ -274,7 +288,7 @@ export default function Inventory({ lang, products, movements, customers, curren
                   <th className="text-start px-4 py-3 font-medium">{t('regularPrice')}</th>
                   <th className="text-start px-4 py-3 font-medium">{t('warehousePrice')}</th>
                   <th className="text-start px-4 py-3 font-medium">{t('stockDisplay')}</th>
-                  {isAdmin && <th className="text-start px-4 py-3 font-medium">{t('actions')}</th>}
+                  <th className="text-start px-4 py-3 font-medium">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -342,40 +356,53 @@ export default function Inventory({ lang, products, movements, customers, curren
                           {isLow && <span className="font-bold">{t('lowStock')}</span>}
                         </span>
                       </td>
-                      {isAdmin && (
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-1">
-                            <button
-                              onClick={() => {
-                                setRestockFor(p);
-                                setRestockPacks('');
-                                setRestockUnits('');
-                                setRestockNote('');
-                                setRestockError('');
-                              }}
-                              className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
-                              aria-label={t('restock')}
-                              title={t('restock')}
-                            >
-                              <PackagePlus className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => openEdit(p)}
-                              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
-                              aria-label={t('editProduct')}
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => remove(p)}
-                              className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition"
-                              aria-label={t('deleteProduct')}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </td>
-                      )}
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => {
+                              setLogProductId(p.id);
+                              setShowLog(true);
+                            }}
+                            className="p-2 rounded-lg text-teal-600 hover:bg-teal-50 transition"
+                            aria-label={t('stockCard')}
+                            title={t('stockCard')}
+                          >
+                            <ClipboardList className="w-4 h-4" />
+                          </button>
+                          {isAdmin && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setRestockFor(p);
+                                  setRestockPacks('');
+                                  setRestockUnits('');
+                                  setRestockNote('');
+                                  setRestockError('');
+                                }}
+                                className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
+                                aria-label={t('restock')}
+                                title={t('restock')}
+                              >
+                                <PackagePlus className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => openEdit(p)}
+                                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+                                aria-label={t('editProduct')}
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => remove(p)}
+                                className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition"
+                                aria-label={t('deleteProduct')}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
@@ -577,8 +604,17 @@ export default function Inventory({ lang, products, movements, customers, curren
         </div>
       </Modal>
 
-      <Modal open={showLog} onClose={() => setShowLog(false)} title={t('movementLog')}>
-        {movements.length === 0 ? (
+      <Modal
+        open={showLog}
+        onClose={() => {
+          setShowLog(false);
+          setLogProductId(null);
+        }}
+        title={
+          logProduct ? `${t('stockCard')} — ${logProduct.name}` : t('movementLog')
+        }
+      >
+        {visibleMovements.length === 0 ? (
           <EmptyState icon={<ClipboardList className="w-10 h-10" />} text={t('noMovements')} />
         ) : (
           <div className="overflow-x-auto -mx-2">
@@ -594,7 +630,7 @@ export default function Inventory({ lang, products, movements, customers, curren
                 </tr>
               </thead>
               <tbody>
-                {movements.map((m) => (
+                {visibleMovements.map((m) => (
                   <tr key={m.id} className="border-b border-slate-50">
                     <td className="px-2 py-2 text-slate-500 whitespace-nowrap">
                       {fmtDate(lang, m.created_at)}

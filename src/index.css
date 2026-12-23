@@ -26,31 +26,95 @@ html[lang='en'] {
 }
 
 @media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Cairo', 'Inter', Arial, sans-serif !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  header,
+  nav,
+  aside,
+  button,
+  input,
+  select,
+  textarea,
+  .print-hidden,
+  .print\:hidden {
+    display: none !important;
+  }
+
   body * {
     visibility: hidden;
   }
+
   .print-area,
   .print-area * {
-    visibility: visible;
+    visibility: visible !important;
+    color: #000000 !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
   }
+
   .print-area {
     position: absolute !important;
-    inset: 0 0 auto 0;
-    width: 100%;
-    background: #fff !important;
+    inset: 0 0 auto 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
+
+  .print-area table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 11px !important;
+    page-break-inside: auto !important;
+  }
+
+  .print-area tr {
+    page-break-inside: avoid !important;
+    page-break-after: auto !important;
+  }
+
+  .print-area th,
+  .print-area td {
+    border: 1px solid #000000 !important;
+    padding: 5px 7px !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+  }
+
+  .print-area thead th {
+    background: #e5e7eb !important;
+    font-weight: 700 !important;
+  }
+
   .print-area.print-thermal {
     width: 80mm !important;
     max-width: 80mm !important;
     margin: 0 auto !important;
     font-size: 11px !important;
-    padding: 4mm !important;
+    padding: 2mm !important;
   }
+
   .print-area.print-thermal * {
     font-size: 11px !important;
   }
-  .print-hidden,
-  .print\:hidden {
-    display: none !important;
+
+  .print-only-header {
+    display: block !important;
   }
+}
+
+.print-only-header {
+  display: none;
 }

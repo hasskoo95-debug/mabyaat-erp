@@ -11,6 +11,8 @@ export interface OfflineInvoicePayload {
   payment_reference: string;
   items: { product_id: string; packs: number; units: number; unit_price: number; tier: string }[];
   paid_amount?: number;
+  paid_cash?: number;
+  paid_momo?: number;
   created_by: string;
 }
 

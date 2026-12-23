@@ -9,6 +9,7 @@ import {
   TrendingUp,
   HandCoins,
   ArrowUpFromLine,
+  Wallet,
 } from 'lucide-react';
 import {
   Card,
@@ -19,6 +20,7 @@ import {
   Button,
   EmptyState,
 } from './ui';
+import { DocumentHeader } from './DocumentLayout';
 import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import {
   downloadCsv,
@@ -29,16 +31,24 @@ import {
   inRange,
   fmtDateForReport,
 } from '../lib/helpers';
-import type { Invoice, Lang, LedgerEntry, PaymentMethod } from '../lib/types';
+import type { CompanySettings, Invoice, Lang, LedgerEntry, PaymentMethod } from '../lib/types';
 import { formatInvoiceNumber } from '../lib/types';
 
 interface Props {
   lang: Lang;
   invoices: Invoice[];
   ledger?: LedgerEntry[];
+  settings?: CompanySettings | null;
+  isAdmin?: boolean;
 }
 
-export default function Reports({ lang, invoices, ledger = [] }: Props) {
+export default function Reports({
+  lang,
+  invoices,
+  ledger = [],
+  settings = null,
+  isAdmin = true,
+}: Props) {
   const t = (k: Parameters<typeof T>[1]) => T(lang, k);
 
   const [mode, setMode] = useState<'daily' | 'monthly' | 'range'>('daily');
@@ -59,6 +69,13 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
     };
   }, [mode, day, month, fromDate, toDate]);
 
+  const periodLabel =
+    mode === 'daily'
+      ? day
+      : mode === 'monthly'
+        ? month
+        : `${fromDate <= toDate ? fromDate : toDate} → ${fromDate <= toDate ? toDate : fromDate}`;
+
   const periodInvoicesAll = useMemo(
     () =>
       invoices
@@ -75,58 +92,114 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
     [periodInvoicesAll, methodFilter],
   );
 
+  const getCashPart = (inv: Invoice) => {
+    if (inv.paid_cash != null && inv.paid_momo != null && (inv.paid_cash > 0 || inv.paid_momo > 0)) {
+      return inv.paid_cash;
+    }
+    if (inv.payment_method === 'cash') return inv.total;
+    if (inv.payment_method === 'partial') return inv.paid_amount;
+    return 0;
+  };
+
+  const getMomoPart = (inv: Invoice) => {
+    if (inv.paid_cash != null && inv.paid_momo != null && (inv.paid_cash > 0 || inv.paid_momo > 0)) {
+      return inv.paid_momo;
+    }
+    if (inv.payment_method === 'mobile_money') return inv.total;
+    return 0;
+  };
+
   const summary = useMemo(() => {
     let sales = 0;
-    let cash = 0;
-    let momo = 0;
-    let credit = 0;
+    let salesCash = 0;
+    let salesMomo = 0;
+    let salesCredit = 0;
     let discounts = 0;
     let cogs = 0;
-    let paidPartial = 0;
 
     for (const inv of periodInvoices) {
       sales += inv.total;
       discounts += inv.discount_amount;
-      if (inv.payment_method === 'cash') {
-        cash += inv.total;
-      } else if (inv.payment_method === 'mobile_money') {
-        momo += inv.total;
-      } else if (inv.payment_method === 'credit') {
-        credit += inv.total;
-      } else if (inv.payment_method === 'partial') {
-        const paid = Math.min(Math.max(inv.paid_amount ?? 0, 0), inv.total);
-        cash += paid;
-        paidPartial += paid;
-        credit += inv.total - paid;
-      }
+      const cPart = getCashPart(inv);
+      const mPart = getMomoPart(inv);
+      salesCash += cPart;
+      salesMomo += mPart;
+      salesCredit += Math.max(inv.total - (cPart + mPart), 0);
+
       for (const it of inv.items ?? []) {
-        cogs += (it.cost_price ?? 0) * (it.total_units ?? 0);
+        const netUnits = Math.max(0, (it.total_units ?? 0) - (it.returned_units ?? 0));
+        cogs += (it.cost_price ?? 0) * netUnits;
       }
     }
 
-    const grossProfit = sales - cogs;
-    const profitMargin = sales > 0 ? (grossProfit / sales) * 100 : 0;
-
+    // Actual liquidity from debt collections inside the selected period
     const periodLedger = ledger.filter((e) => inRange(e.created_at, bounds.start, bounds.end));
-    const collections = periodLedger
-      .filter((e) => e.source === 'debt_settlement' && e.entry_type === 'deposit')
+    const collectionsCash = periodLedger
+      .filter((e) => e.source === 'debt_settlement' && e.entry_type === 'deposit' && e.account === 'cash')
       .reduce((s, e) => s + e.amount, 0);
-    const expenses = periodLedger
+    const collectionsMomo = periodLedger
+      .filter(
+        (e) =>
+          e.source === 'debt_settlement' && e.entry_type === 'deposit' && e.account === 'mobile_money',
+      )
+      .reduce((s, e) => s + e.amount, 0);
+    const collections = collectionsCash + collectionsMomo;
+
+    // Refunds reduce actual liquidity
+    const refundsCash = periodLedger
+      .filter((e) => e.source === 'refund' && e.entry_type === 'withdrawal' && e.account === 'cash')
+      .reduce((s, e) => s + e.amount, 0);
+    const refundsMomo = periodLedger
+      .filter(
+        (e) => e.source === 'refund' && e.entry_type === 'withdrawal' && e.account === 'mobile_money',
+      )
+      .reduce((s, e) => s + e.amount, 0);
+
+    // Expenses vs Personal Withdrawals
+    const operatingExpenses = periodLedger
+      .filter(
+        (e) =>
+          e.source === 'manual' &&
+          e.entry_type === 'withdrawal' &&
+          e.category === 'operating_expense',
+      )
+      .reduce((s, e) => s + e.amount, 0);
+    const personalWithdrawals = periodLedger
+      .filter(
+        (e) =>
+          e.source === 'manual' &&
+          e.entry_type === 'withdrawal' &&
+          e.category === 'personal_withdrawal',
+      )
+      .reduce((s, e) => s + e.amount, 0);
+    const totalManualWithdrawals = periodLedger
       .filter((e) => e.source === 'manual' && e.entry_type === 'withdrawal')
       .reduce((s, e) => s + e.amount, 0);
 
+    const cashLiquidity = salesCash + collectionsCash - refundsCash;
+    const momoLiquidity = salesMomo + collectionsMomo - refundsMomo;
+    const remainingCredit = Math.max(0, salesCredit - collections);
+
+    const grossProfit = sales - cogs;
+    const netProfit = grossProfit - operatingExpenses;
+    const profitMargin = sales > 0 ? (grossProfit / sales) * 100 : 0;
+
     return {
       sales,
-      cash,
-      momo,
-      credit,
-      paidPartial,
+      salesCash,
+      salesMomo,
+      cashLiquidity,
+      momoLiquidity,
+      remainingCredit,
+      collections,
       discounts,
       cogs,
       grossProfit,
+      netProfit,
       profitMargin,
-      collections,
-      expenses,
+      operatingExpenses,
+      personalWithdrawals,
+      totalManualWithdrawals,
     };
   }, [periodInvoices, ledger, bounds]);
 
@@ -152,23 +225,19 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
         t('subtotal'),
         t('discount'),
         t('total'),
-        t('paidNow'),
+        t('paidCashNow'),
+        t('paidMomoNow'),
         t('remainingDebtLabel'),
-        t('totalCost'),
-        t('grossProfit'),
+        ...(isAdmin ? [t('totalCost'), t('grossProfit')] : []),
         t('createdBy'),
       ],
       periodInvoices.map((inv) => {
         const invCost = (inv.items ?? []).reduce(
-          (s, it) => s + (it.cost_price ?? 0) * (it.total_units ?? 0),
+          (s, it) => s + (it.cost_price ?? 0) * Math.max(0, (it.total_units ?? 0) - (it.returned_units ?? 0)),
           0,
         );
-        const paid =
-          inv.payment_method === 'credit'
-            ? 0
-            : inv.payment_method === 'partial'
-              ? inv.paid_amount
-              : inv.total;
+        const cPart = getCashPart(inv);
+        const mPart = getMomoPart(inv);
         return [
           formatInvoiceNumber(inv.number),
           fmtDate(lang, inv.created_at),
@@ -178,10 +247,10 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
           inv.subtotal,
           inv.discount_amount,
           inv.total,
-          paid,
-          Math.max(inv.total - paid, 0),
-          invCost,
-          inv.total - invCost,
+          cPart,
+          mPart,
+          Math.max(inv.total - (cPart + mPart), 0),
+          ...(isAdmin ? [invCost, inv.total - invCost] : []),
           inv.created_by,
         ];
       }),
@@ -195,7 +264,7 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
           title={t('reports')}
           icon={<FileBarChart className="w-5 h-5 text-teal-600" />}
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 print:hidden">
               <Button variant="secondary" onClick={exportCsv}>
                 <FileSpreadsheet className="w-4 h-4" />
                 {t('exportCsv')}
@@ -208,6 +277,21 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
           }
         />
         <div className="p-5 space-y-5 print-area">
+          {/* Official Print Header (shown on paper / PDF only) */}
+          <div className="print-only-header">
+            <DocumentHeader
+              lang={lang}
+              settings={settings}
+              titleAr="تقرير المبيعات والأرباح والسيولة"
+              titleEn="Sales, Profit & Liquidity Report"
+              docNumber={periodLabel}
+            />
+            <p className="text-xs mb-3">
+              {t('reportPeriod')}: <strong dir="ltr">{periodLabel}</strong> · {t('printedAt')}:{' '}
+              <span dir="ltr">{fmtDate(lang, new Date().toISOString())}</span>
+            </p>
+          </div>
+
           <div className="flex flex-wrap items-end gap-4 print:hidden">
             <div className="grid grid-cols-3 gap-2">
               <button
@@ -312,34 +396,22 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
               tone="teal"
             />
             <StatCard
-              label={t('cash')}
-              value={fmtMoney(lang, summary.cash)}
-              icon={<FileBarChart className="w-5 h-5" />}
+              label={t('cashLiquidity')}
+              value={fmtMoney(lang, summary.cashLiquidity)}
+              icon={<Wallet className="w-5 h-5" />}
               tone="emerald"
             />
             <StatCard
-              label={t('mobileMoney')}
-              value={fmtMoney(lang, summary.momo)}
-              icon={<FileBarChart className="w-5 h-5" />}
+              label={t('momoLiquidity')}
+              value={fmtMoney(lang, summary.momoLiquidity)}
+              icon={<Wallet className="w-5 h-5" />}
               tone="sky"
             />
             <StatCard
-              label={t('credit')}
-              value={fmtMoney(lang, summary.credit)}
-              icon={<FileBarChart className="w-5 h-5" />}
+              label={t('remainingCredit')}
+              value={fmtMoney(lang, summary.remainingCredit)}
+              icon={<HandCoins className="w-5 h-5" />}
               tone="amber"
-            />
-            <StatCard
-              label={t('totalCost')}
-              value={fmtMoney(lang, summary.cogs)}
-              icon={<FileBarChart className="w-5 h-5" />}
-              tone="slate"
-            />
-            <StatCard
-              label={`${t('grossProfit')} (${summary.profitMargin.toFixed(1)}%)`}
-              value={fmtMoney(lang, summary.grossProfit)}
-              icon={<TrendingUp className="w-5 h-5" />}
-              tone={summary.grossProfit >= 0 ? 'emerald' : 'rose'}
             />
             <StatCard
               label={t('debtCollections')}
@@ -347,98 +419,122 @@ export default function Reports({ lang, invoices, ledger = [] }: Props) {
               icon={<HandCoins className="w-5 h-5" />}
               tone="teal"
             />
-            <StatCard
-              label={t('totalExpenses')}
-              value={fmtMoney(lang, summary.expenses)}
-              icon={<ArrowUpFromLine className="w-5 h-5" />}
-              tone="rose"
-            />
+            {isAdmin && (
+              <>
+                <StatCard
+                  label={t('totalCost')}
+                  value={fmtMoney(lang, summary.cogs)}
+                  icon={<FileBarChart className="w-5 h-5" />}
+                  tone="slate"
+                />
+                <StatCard
+                  label={`${t('grossProfit')} (${summary.profitMargin.toFixed(1)}%)`}
+                  value={fmtMoney(lang, summary.grossProfit)}
+                  icon={<TrendingUp className="w-5 h-5" />}
+                  tone={summary.grossProfit >= 0 ? 'emerald' : 'rose'}
+                />
+                <StatCard
+                  label={t('operatingExpense')}
+                  value={fmtMoney(lang, summary.operatingExpenses)}
+                  icon={<ArrowUpFromLine className="w-5 h-5" />}
+                  tone="rose"
+                />
+                <StatCard
+                  label={t('personalWithdrawals')}
+                  value={fmtMoney(lang, summary.personalWithdrawals)}
+                  icon={<ArrowUpFromLine className="w-5 h-5" />}
+                  tone="amber"
+                />
+                <StatCard
+                  label={t('netProfit')}
+                  value={fmtMoney(lang, summary.netProfit)}
+                  icon={<TrendingUp className="w-5 h-5" />}
+                  tone={summary.netProfit >= 0 ? 'emerald' : 'rose'}
+                />
+              </>
+            )}
           </div>
 
           {summary.discounts > 0 && (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               {t('discount')}: <strong dir="ltr">{fmtMoney(lang, summary.discounts)}</strong>
-              {summary.paidPartial > 0 && (
-                <>
-                  {' · '}
-                  {t('paidPartial')}: <strong dir="ltr">{fmtMoney(lang, summary.paidPartial)}</strong>
-                </>
-              )}
             </p>
           )}
 
           <div>
-            <h3 className="text-sm font-semibold text-slate-700 mb-2">{t('reportInvoices')}</h3>
+            <h3 className="text-sm font-semibold text-slate-800 mb-2">{t('reportInvoices')}</h3>
             {periodInvoices.length === 0 ? (
               <EmptyState icon={<FileBarChart className="w-10 h-10" />} text={t('noInvoices')} />
             ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-slate-50 text-slate-500">
-                      <th className="text-start px-4 py-2.5 font-medium">{t('invoiceNo')}</th>
-                      <th className="text-start px-4 py-2.5 font-medium">{t('date')}</th>
-                      <th className="text-start px-4 py-2.5 font-medium">{t('customerName')}</th>
-                      <th className="text-start px-4 py-2.5 font-medium">{t('paymentType')}</th>
-                      <th className="text-start px-4 py-2.5 font-medium">{t('total')}</th>
-                      <th className="text-start px-4 py-2.5 font-medium">{t('paidNow')}</th>
-                      <th className="text-start px-4 py-2.5 font-medium">{t('grossProfit')}</th>
-                      <th className="text-start px-4 py-2.5 font-medium">{t('createdBy')}</th>
+                    <tr className="bg-slate-100 text-slate-700">
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('invoiceNo')}</th>
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('date')}</th>
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('customerName')}</th>
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('paymentType')}</th>
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('total')}</th>
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('paidCashNow')}</th>
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('paidMomoNow')}</th>
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('remainingDebtLabel')}</th>
+                      {isAdmin && (
+                        <th className="text-start px-3 py-2.5 font-semibold">{t('grossProfit')}</th>
+                      )}
+                      <th className="text-start px-3 py-2.5 font-semibold">{t('createdBy')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {periodInvoices.map((inv) => {
                       const invCost = (inv.items ?? []).reduce(
-                        (s, it) => s + (it.cost_price ?? 0) * (it.total_units ?? 0),
+                        (s, it) =>
+                          s +
+                          (it.cost_price ?? 0) *
+                            Math.max(0, (it.total_units ?? 0) - (it.returned_units ?? 0)),
                         0,
                       );
-                      const paid =
-                        inv.payment_method === 'credit'
-                          ? 0
-                          : inv.payment_method === 'partial'
-                            ? inv.paid_amount
-                            : inv.total;
+                      const cPart = getCashPart(inv);
+                      const mPart = getMomoPart(inv);
+                      const rem = Math.max(inv.total - (cPart + mPart), 0);
                       return (
-                        <tr key={inv.id} className="border-t border-slate-100">
-                          <td className="px-4 py-2.5 font-medium text-slate-800" dir="ltr">
+                        <tr key={inv.id} className="border-t border-slate-200">
+                          <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap" dir="ltr">
                             {formatInvoiceNumber(inv.number)}
                           </td>
-                          <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
+                          <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">
                             {fmtDateForReport(lang, inv.created_at)}
                           </td>
-                          <td className="px-4 py-2.5 text-slate-700">
+                          <td className="px-3 py-2.5 text-slate-800">
                             {inv.shop_name
                               ? `${inv.shop_name} — ${inv.customer_name}`
                               : inv.customer_name}
                           </td>
-                          <td className="px-4 py-2.5 text-slate-600">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                                inv.payment_method === 'credit' || inv.payment_method === 'partial'
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : inv.payment_method === 'mobile_money'
-                                    ? 'bg-sky-50 text-sky-700'
-                                    : 'bg-emerald-50 text-emerald-700'
-                              }`}
-                            >
-                              {methodLabel(inv.payment_method)}
-                            </span>
+                          <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">
+                            {methodLabel(inv.payment_method)}
                           </td>
-                          <td className="px-4 py-2.5 font-bold text-slate-900" dir="ltr">
+                          <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap" dir="ltr">
                             {fmtMoney(lang, inv.total)}
                           </td>
-                          <td className="px-4 py-2.5 text-emerald-700" dir="ltr">
-                            {fmtMoney(lang, paid)}
+                          <td className="px-3 py-2.5 text-emerald-700 whitespace-nowrap" dir="ltr">
+                            {cPart > 0 ? fmtMoney(lang, cPart) : '—'}
                           </td>
-                          <td
-                            className={`px-4 py-2.5 font-medium ${
-                              inv.total - invCost >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                            }`}
-                            dir="ltr"
-                          >
-                            {fmtMoney(lang, inv.total - invCost)}
+                          <td className="px-3 py-2.5 text-sky-700 whitespace-nowrap" dir="ltr">
+                            {mPart > 0 ? fmtMoney(lang, mPart) : '—'}
                           </td>
-                          <td className="px-4 py-2.5 text-slate-500">{inv.created_by}</td>
+                          <td className="px-3 py-2.5 text-amber-700 whitespace-nowrap" dir="ltr">
+                            {rem > 0 ? fmtMoney(lang, rem) : '—'}
+                          </td>
+                          {isAdmin && (
+                            <td
+                              className={`px-3 py-2.5 font-semibold whitespace-nowrap ${
+                                inv.total - invCost >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                              }`}
+                              dir="ltr"
+                            >
+                              {fmtMoney(lang, inv.total - invCost)}
+                            </td>
+                          )}
+                          <td className="px-3 py-2.5 text-slate-600">{inv.created_by}</td>
                         </tr>
                       );
                     })}

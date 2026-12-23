@@ -27,7 +27,15 @@ import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import { friendlyError } from '../lib/supabase';
 import { ledgerManual, ledgerUpdateManual, ledgerDeleteManual, closeDay, unlockDay } from '../lib/api';
 import { downloadCsv, todayISO } from '../lib/helpers';
-import type { AccountType, AppUser, DayClose, EntryType, Lang, LedgerEntry } from '../lib/types';
+import type {
+  AccountType,
+  AppUser,
+  DayClose,
+  EntryType,
+  Lang,
+  LedgerCategory,
+  LedgerEntry,
+} from '../lib/types';
 import { formatInvoiceNumber } from '../lib/types';
 
 interface Props {
@@ -55,11 +63,14 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [manualAccount, setManualAccount] = useState<AccountType>('cash');
   const [manualType, setManualType] = useState<EntryType>('deposit');
+  const [manualCategory, setManualCategory] = useState<LedgerCategory>('operating_expense');
   const [manualAmount, setManualAmount] = useState('');
   const [manualDesc, setManualDesc] = useState('');
 
   const [showClose, setShowClose] = useState(false);
   const [closeDate, setCloseDate] = useState(todayISO());
+  const [openingCash, setOpeningCash] = useState('0');
+  const [openingMomo, setOpeningMomo] = useState('0');
   const [actualCash, setActualCash] = useState('');
   const [actualMomo, setActualMomo] = useState('');
   const [closeNotes, setCloseNotes] = useState('');
@@ -70,7 +81,8 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
   const openNewManual = () => {
     setEditingEntryId(null);
     setManualAccount('cash');
-    setManualType('deposit');
+    setManualType('withdrawal');
+    setManualCategory('operating_expense');
     setManualAmount('');
     setManualDesc('');
     setError('');
@@ -81,10 +93,29 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
     setEditingEntryId(entry.id);
     setManualAccount(entry.account);
     setManualType(entry.entry_type);
+    setManualCategory(
+      entry.category ??
+        (entry.entry_type === 'withdrawal' ? 'operating_expense' : 'capital'),
+    );
     setManualAmount(String(entry.amount));
     setManualDesc(entry.description);
     setError('');
     setShowManual(true);
+  };
+
+  const availableForManual = useMemo(() => {
+    const base = manualAccount === 'cash' ? cash : momo;
+    if (!editingEntryId) return base;
+    const old = ledger.find((e) => e.id === editingEntryId);
+    if (!old || old.account !== manualAccount) return base;
+    return base - (old.entry_type === 'deposit' ? old.amount : -old.amount);
+  }, [manualAccount, cash, momo, editingEntryId, ledger]);
+
+  const categoryLabel = (cat?: LedgerCategory) => {
+    if (cat === 'operating_expense') return t('operatingExpense');
+    if (cat === 'personal_withdrawal') return t('personalWithdrawal');
+    if (cat === 'capital') return t('capitalDeposit');
+    return t('otherCategory');
   };
 
   const doManual = async () => {
@@ -92,6 +123,10 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
     const amount = Number(manualAmount);
     if (!amount || amount <= 0) {
       setError(t('required'));
+      return;
+    }
+    if (manualType === 'withdrawal' && amount > availableForManual) {
+      setError(`${t('exceedsBalance')} (${fmtMoney(lang, availableForManual)})`);
       return;
     }
     setBusy(true);
@@ -104,6 +139,7 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
           entry_type: manualType,
           amount,
           description: manualDesc.trim(),
+          category: manualCategory,
         });
       } else {
         await ledgerManual({
@@ -113,6 +149,7 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
           amount,
           description: manualDesc.trim(),
           created_by: currentUser.username,
+          category: manualCategory,
         });
       }
       setShowManual(false);
@@ -141,7 +178,12 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
   const todayClose = dayCloses.find((d) => d.close_date === closeDate) ?? null;
 
   const openClose = () => {
-    setCloseDate(todayISO());
+    const today = todayISO();
+    setCloseDate(today);
+    // Default opening balance to the previous close's actual counted balance (if any)
+    const prev = dayCloses.find((d) => d.close_date < today);
+    setOpeningCash(String(prev ? prev.actual_cash : 0));
+    setOpeningMomo(String(prev ? prev.actual_momo : 0));
     setActualCash('');
     setActualMomo('');
     setCloseNotes('');
@@ -149,13 +191,31 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
     setShowClose(true);
   };
 
+  const dayStats = useMemo(() => {
+    const entries = ledger.filter((e) => e.created_at.slice(0, 10) === closeDate);
+    const inCash = entries
+      .filter((e) => e.account === 'cash' && e.entry_type === 'deposit')
+      .reduce((s, e) => s + e.amount, 0);
+    const outCash = entries
+      .filter((e) => e.account === 'cash' && e.entry_type === 'withdrawal')
+      .reduce((s, e) => s + e.amount, 0);
+    const inMomo = entries
+      .filter((e) => e.account === 'mobile_money' && e.entry_type === 'deposit')
+      .reduce((s, e) => s + e.amount, 0);
+    const outMomo = entries
+      .filter((e) => e.account === 'mobile_money' && e.entry_type === 'withdrawal')
+      .reduce((s, e) => s + e.amount, 0);
+    return { inCash, outCash, inMomo, outMomo };
+  }, [ledger, closeDate]);
+
   const expectedForDate = useMemo(() => {
-    const close = dayCloses.find((d) => d.close_date === closeDate);
-    if (close) return { cash: close.expected_cash, momo: close.expected_momo };
-    // Expected = current balances minus manual-only adjustments after this date is not tracked;
-    // for today the balances themselves are the expected amounts.
-    return { cash, momo };
-  }, [closeDate, dayCloses, cash, momo]);
+    const opC = Number(openingCash) || 0;
+    const opM = Number(openingMomo) || 0;
+    return {
+      cash: opC + dayStats.inCash - dayStats.outCash,
+      momo: opM + dayStats.inMomo - dayStats.outMomo,
+    };
+  }, [openingCash, openingMomo, dayStats]);
 
   const doClose = async () => {
     setError('');
@@ -170,6 +230,8 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
       await closeDay({
         caller: currentUser.username,
         close_date: closeDate,
+        opening_cash: Number(openingCash) || 0,
+        opening_momo: Number(openingMomo) || 0,
         expected_cash: expectedForDate.cash,
         expected_momo: expectedForDate.momo,
         actual_cash: ac,
@@ -324,7 +386,20 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
                       {fmtMoney(lang, e.amount)}
                     </td>
                     <td className="px-4 py-3.5 text-slate-600">
-                      {e.description}
+                      <span>{e.description}</span>
+                      {e.source === 'manual' && e.category && e.category !== 'other' && (
+                        <span
+                          className={`ms-2 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            e.category === 'operating_expense'
+                              ? 'bg-rose-50 text-rose-700'
+                              : e.category === 'personal_withdrawal'
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {categoryLabel(e.category)}
+                        </span>
+                      )}
                       {e.source === 'invoice' && e.invoice_number && (
                         <span className="ms-1 text-xs text-slate-400" dir="ltr">
                           {formatInvoiceNumber(e.invoice_number)}
@@ -510,6 +585,32 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
               </button>
             </div>
           </Field>
+          <Field label={t('category')}>
+            <select
+              className={inputClass}
+              value={manualCategory}
+              onChange={(e) => setManualCategory(e.target.value as LedgerCategory)}
+            >
+              {manualType === 'withdrawal' ? (
+                <>
+                  <option value="operating_expense">{t('operatingExpense')}</option>
+                  <option value="personal_withdrawal">{t('personalWithdrawal')}</option>
+                  <option value="other">{t('otherCategory')}</option>
+                </>
+              ) : (
+                <>
+                  <option value="capital">{t('capitalDeposit')}</option>
+                  <option value="other">{t('otherCategory')}</option>
+                </>
+              )}
+            </select>
+          </Field>
+          {manualType === 'withdrawal' && (
+            <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700 flex items-center justify-between">
+              <span>{t('availableBalance')}</span>
+              <strong dir="ltr">{fmtMoney(lang, availableForManual)}</strong>
+            </div>
+          )}
           <Field label={`${t('amount')} (UGX)`}>
             <input
               className={inputClass}
@@ -546,13 +647,49 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
             />
           </Field>
           <div className="grid grid-cols-2 gap-4">
-            <div className="rounded-xl bg-slate-50 p-3">
-              <p className="text-xs text-slate-500">{t('expectedCash')}</p>
-              <p className="font-bold text-slate-800" dir="ltr">{fmtMoney(lang, expectedForDate.cash)}</p>
+            <Field label={`${t('openingCash')} (UGX)`}>
+              <input
+                className={inputClass}
+                type="number"
+                min="0"
+                value={openingCash}
+                onChange={(e) => setOpeningCash(e.target.value)}
+              />
+            </Field>
+            <Field label={`${t('openingMomo')} (UGX)`}>
+              <input
+                className={inputClass}
+                type="number"
+                min="0"
+                value={openingMomo}
+                onChange={(e) => setOpeningMomo(e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="rounded-xl bg-slate-50 p-3 space-y-1">
+              <p className="text-xs font-semibold text-slate-600">{t('expectedCash')}</p>
+              <p className="font-bold text-slate-900" dir="ltr">
+                {fmtMoney(lang, expectedForDate.cash)}
+              </p>
+              <p className="text-[11px] text-emerald-700" dir="ltr">
+                + {fmtMoney(lang, dayStats.inCash)}
+              </p>
+              <p className="text-[11px] text-rose-700" dir="ltr">
+                - {fmtMoney(lang, dayStats.outCash)}
+              </p>
             </div>
-            <div className="rounded-xl bg-slate-50 p-3">
-              <p className="text-xs text-slate-500">{t('expectedMomo')}</p>
-              <p className="font-bold text-slate-800" dir="ltr">{fmtMoney(lang, expectedForDate.momo)}</p>
+            <div className="rounded-xl bg-slate-50 p-3 space-y-1">
+              <p className="text-xs font-semibold text-slate-600">{t('expectedMomo')}</p>
+              <p className="font-bold text-slate-900" dir="ltr">
+                {fmtMoney(lang, expectedForDate.momo)}
+              </p>
+              <p className="text-[11px] text-emerald-700" dir="ltr">
+                + {fmtMoney(lang, dayStats.inMomo)}
+              </p>
+              <p className="text-[11px] text-rose-700" dir="ltr">
+                - {fmtMoney(lang, dayStats.outMomo)}
+              </p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">

@@ -14,6 +14,7 @@ export type PaymentMethod = 'cash' | 'mobile_money' | 'credit' | 'partial';
 export type AccountType = 'cash' | 'mobile_money';
 export type EntryType = 'deposit' | 'withdrawal';
 export type EntrySource = 'manual' | 'invoice' | 'debt_settlement' | 'refund';
+export type LedgerCategory = 'operating_expense' | 'personal_withdrawal' | 'capital' | 'other';
 export type MovementType = 'stock_in' | 'sale' | 'sale_return';
 export type SizeUnit = 'ml' | 'L' | 'g' | 'kg';
 
@@ -69,6 +70,7 @@ export interface InvoiceItem {
   packs: number;
   units: number;
   total_units: number;
+  returned_units?: number;
   tier: PriceTier;
   unit_price: number;
   cost_price: number;
@@ -88,6 +90,8 @@ export interface Invoice {
   discount_amount: number;
   total: number;
   paid_amount: number;
+  paid_cash?: number;
+  paid_momo?: number;
   created_by: string;
   returned_at: string | null;
   created_at: string;
@@ -127,6 +131,7 @@ export interface LedgerEntry {
   amount: number;
   description: string;
   source: EntrySource;
+  category?: LedgerCategory;
   invoice_number: number | null;
   customer_id: string | null;
   created_by: string;
@@ -136,6 +141,8 @@ export interface LedgerEntry {
 export interface DayClose {
   id: string;
   close_date: string;
+  opening_cash?: number;
+  opening_momo?: number;
   expected_cash: number;
   expected_momo: number;
   actual_cash: number;

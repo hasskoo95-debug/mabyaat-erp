@@ -64,6 +64,16 @@ export function friendlyError(message: string, lang: 'ar' | 'en'): string {
     return lang === 'ar'
       ? 'هذا اليوم مقفل، يحتاج المدير لفتحه أولاً'
       : 'This day is locked; an admin must unlock it first';
+  if (message.includes('INSUFFICIENT_BALANCE:'))
+    return lang === 'ar'
+      ? `الرصيد غير كافٍ في الحساب (المتاح ${message.split(':')[1]} UGX)`
+      : `Insufficient balance in account (available ${message.split(':')[1]} UGX)`;
+  if (message.includes('RETURN_EXCEEDS_SOLD:')) {
+    const [, name, avail] = message.split(':');
+    return lang === 'ar'
+      ? `الكمية المرتجعة تتجاوز المتاح للإرجاع للصنف ${name} (${avail})`
+      : `Return quantity exceeds returnable amount for ${name} (${avail})`;
+  }
   if (message.includes('DAY_NOT_FOUND'))
     return lang === 'ar' ? 'سجل الإقفال غير موجود' : 'Day close record not found';
   if (message.includes('ENTRY_NOT_FOUND'))
