@@ -89,9 +89,9 @@ export function printElement(sourceEl: HTMLElement | null, mode: 'a4' | 'thermal
 
   const clone = sourceEl.cloneNode(true) as HTMLElement;
   clone.classList.remove('overflow-x-auto', 'max-h-[90vh]', 'max-h-[92vh]', 'overflow-y-auto');
-  // Remove horizontal scroll wrappers inside cloned print content so full table prints cleanly
-  clone.querySelectorAll('.overflow-x-auto').forEach((el) => {
-    el.classList.remove('overflow-x-auto');
+  // Remove horizontal scroll wrappers & overflow clipping inside cloned print content so ALL columns fit A4
+  clone.querySelectorAll('.overflow-x-auto, .overflow-hidden, .overflow-y-auto').forEach((el) => {
+    el.classList.remove('overflow-x-auto', 'overflow-hidden', 'overflow-y-auto');
   });
   portal.appendChild(clone);
 
@@ -169,7 +169,7 @@ export function fmtMoneyPlain(value: number): string {
 }
 
 export function fmtDateForReport(lang: Lang, iso: string): string {
-  return new Date(iso).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', {
+  return new Date(iso).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

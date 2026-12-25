@@ -397,6 +397,21 @@ const strings = {
   cashLiquidity: { ar: 'كاش (مبيعات + تحصيلات)', en: 'Cash (Sales + Collections)' },
   momoLiquidity: { ar: 'موبايل موني (مبيعات + تحصيلات)', en: 'Mobile Money (Sales + Collections)' },
   remainingCredit: { ar: 'الآجل / الدين المتبقي', en: 'Remaining Credit / Debt' },
+  salesAndProfitChart: { ar: 'مبيعات وأرباح الفترة', en: 'Sales & Profit Trend' },
+  salesChartOnly: { ar: 'مبيعات الفترة', en: 'Sales Trend' },
+  last7Days: { ar: 'آخر 7 أيام', en: 'Last 7 Days' },
+  last30Days: { ar: 'آخر 30 يوماً', en: 'Last 30 Days' },
+  lowStockOnly: { ar: 'عرض النواقص فقط', en: 'Low Stock Only' },
+  stockStatus: { ar: 'الحالة', en: 'Status' },
+  statusAvailable: { ar: 'متوفر', en: 'In Stock' },
+  statusLow: { ar: 'منخفض', en: 'Low' },
+  statusOut: { ar: 'نفد', en: 'Out' },
+  topCustomersByPurchases: { ar: 'أكثر 3 عملاء شراءً', en: 'Top 3 by Purchases' },
+  topCustomersByDebt: { ar: 'أكثر 3 عملاء مديونية', en: 'Top 3 by Debt' },
+  customersSummaryHint: {
+    ar: 'اضغط على أي عميل لعرض تفاصيله وكشف الحساب',
+    en: 'Click any customer to view details & statement',
+  },
 } as const;
 
 export type StringKey = keyof typeof strings;
@@ -410,7 +425,7 @@ export function fmtMoney(lang: Lang, value: number): string {
 }
 
 export function fmtDate(lang: Lang, iso: string): string {
-  return new Date(iso).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', {
+  return new Date(iso).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -420,5 +435,5 @@ export function fmtDate(lang: Lang, iso: string): string {
 }
 
 export function fmtNumber(lang: Lang, value: number): string {
-  return new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-GB').format(value);
+  return new Intl.NumberFormat('en-US').format(value);
 }

@@ -149,7 +149,32 @@ export default function CollectPaymentModal({
     `${t('appName')} — ${t('collectionReceipt')} ${docLabel}\n${t('date')}: ${fmtDate(lang, r.date)}\n${t('customerName')}: ${r.customer.name}${r.customer.shop_name ? ` (${r.customer.shop_name})` : ''}\n${t('amount')}: ${fmtMoney(lang, r.amount)}\n${t('paymentMethod')}: ${r.method === 'cash' ? t('cash') : t('mobileMoney')}\n${t('remainingAfter')}: ${fmtMoney(lang, r.remaining)}\n${t('createdBy')}: ${currentUser.username}`;
 
   return (
-    <Modal open onClose={onClose} title={t('collectPayment')} size={receipt ? 'lg' : 'md'}>
+    <Modal
+      open
+      onClose={onClose}
+      title={t('collectPayment')}
+      size={receipt ? 'lg' : 'md'}
+      toolbar={
+        receipt ? (
+          <div className="flex flex-wrap gap-2 justify-end">
+            <Button variant="secondary" onClick={onClose}>
+              {t('close')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => openWhatsApp(receipt.customer.phone, receiptText(receipt))}
+            >
+              <MessageCircle className="w-4 h-4" />
+              {t('sendWhatsApp')}
+            </Button>
+            <Button onClick={() => printElement(receiptPrintRef.current, 'a4')}>
+              <Printer className="w-4 h-4" />
+              {t('printReceipt')}
+            </Button>
+          </div>
+        ) : undefined
+      }
+    >
       {!receipt ? (
         <div className="space-y-4">
           <p className="text-xs text-slate-500">{t('collectPaymentDesc')}</p>
@@ -235,22 +260,6 @@ export default function CollectPaymentModal({
               {t('savedOffline')}
             </div>
           )}
-          <div className="flex flex-wrap gap-2 justify-end sticky top-0 z-10 bg-white/95 py-2 border-b border-slate-100 print:hidden">
-            <Button variant="secondary" onClick={onClose}>
-              {t('close')}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => openWhatsApp(receipt.customer.phone, receiptText(receipt))}
-            >
-              <MessageCircle className="w-4 h-4" />
-              {t('sendWhatsApp')}
-            </Button>
-            <Button onClick={() => printElement(receiptPrintRef.current, 'a4')}>
-              <Printer className="w-4 h-4" />
-              {t('printReceipt')}
-            </Button>
-          </div>
           <div ref={receiptPrintRef} className="print-area">
             <div className="border-2 border-slate-900 rounded-md p-4 sm:p-6 text-xs sm:text-sm bg-white">
               <DocumentHeader

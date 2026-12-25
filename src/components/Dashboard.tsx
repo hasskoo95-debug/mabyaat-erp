@@ -13,6 +13,7 @@ import {
   ShoppingCart,
 } from 'lucide-react';
 import { Card, CardHeader, StatCard, EmptyState, Button } from './ui';
+import SalesChart from './SalesChart';
 import { t as T, fmtMoney, fmtDate, fmtNumber } from '../lib/i18n';
 import { dayBounds, inRange, todayISO } from '../lib/helpers';
 import type { Invoice, Lang, Product, Customer, TabKey } from '../lib/types';
@@ -153,6 +154,8 @@ export default function Dashboard({
           </Card>
         </div>
       </div>
+
+      <SalesChart lang={lang} invoices={invoices} isAdmin={isAdmin} />
     </div>
   );
 }

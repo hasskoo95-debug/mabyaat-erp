@@ -36,8 +36,8 @@ html[lang='en'] {
 
 @media print {
   @page {
-    size: A4 auto;
-    margin: 10mm;
+    size: A4 portrait;
+    margin: 8mm;
   }
 
   html,
@@ -54,7 +54,7 @@ html[lang='en'] {
     overflow: visible !important;
   }
 
-  /* Clean Print Portal mode: hide #root completely and show only the direct <body> portal */
+  /* Hide #root completely during portal print so modals never clip or print blank */
   body.is-printing-portal #root {
     display: none !important;
   }
@@ -76,11 +76,11 @@ html[lang='en'] {
     max-width: 80mm !important;
     margin: 0 auto !important;
     padding: 2mm !important;
-    font-size: 11px !important;
+    font-size: 10.5px !important;
   }
 
   body.is-printing-portal #mabyaat-print-portal.print-portal-thermal * {
-    font-size: 11px !important;
+    font-size: 10.5px !important;
   }
 
   #mabyaat-print-portal * {
@@ -95,19 +95,35 @@ html[lang='en'] {
 
   #mabyaat-print-portal .print-hidden,
   #mabyaat-print-portal .print\:hidden,
+  #mabyaat-print-portal button,
+  #mabyaat-print-portal input,
+  #mabyaat-print-portal select,
+  #mabyaat-print-portal textarea,
   .print-hidden,
   .print\:hidden {
     display: none !important;
   }
 
-  #mabyaat-print-portal .overflow-x-auto {
+  /* Remove any horizontal scroll / clipping so ALL table columns fit cleanly on A4 */
+  #mabyaat-print-portal .overflow-x-auto,
+  #mabyaat-print-portal .overflow-hidden,
+  #mabyaat-print-portal .overflow-y-auto,
+  #mabyaat-print-portal .print-area {
     overflow: visible !important;
+    overflow-x: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
 
   #mabyaat-print-portal table {
     width: 100% !important;
+    max-width: 100% !important;
+    table-layout: auto !important;
     border-collapse: collapse !important;
-    font-size: 11px !important;
+    font-size: 9.5px !important;
+    line-height: 1.3 !important;
     page-break-inside: auto !important;
   }
 
@@ -119,13 +135,27 @@ html[lang='en'] {
   #mabyaat-print-portal th,
   #mabyaat-print-portal td {
     border: 1px solid #000000 !important;
-    padding: 5px 7px !important;
+    padding: 4px 5px !important;
     color: #000000 !important;
     background: #ffffff !important;
+    vertical-align: middle !important;
+    word-break: break-word !important;
   }
 
   #mabyaat-print-portal thead th {
     background: #e5e7eb !important;
     font-weight: 700 !important;
+    font-size: 9px !important;
+  }
+
+  #mabyaat-print-portal .grid {
+    gap: 8px !important;
+  }
+
+  #mabyaat-print-portal .stat-card-print,
+  #mabyaat-print-portal [class*='rounded-2xl'] {
+    border-radius: 6px !important;
+    padding: 6px 8px !important;
+    border: 1px solid #000000 !important;
   }
 }

@@ -1083,14 +1083,8 @@ export default function Invoices({
               ? `OFF-${printingOfflineRef.slice(-6)}`
               : formatInvoiceNumber(printing.number)
           }`}
-        >
-          <div className="space-y-4">
-            {printingOfflineRef && (
-              <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 text-xs print:hidden">
-                {t('savedOffline')}
-              </div>
-            )}
-            <div className="sticky top-0 z-10 bg-white/95 flex flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-100 print:hidden">
+          toolbar={
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1098,7 +1092,7 @@ export default function Invoices({
                   className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                     printMode === 'a4'
                       ? 'border-teal-500 bg-teal-50 text-teal-700'
-                      : 'border-slate-300 text-slate-600'
+                      : 'border-slate-300 bg-white text-slate-600'
                   }`}
                 >
                   {t('printA4')}
@@ -1109,7 +1103,7 @@ export default function Invoices({
                   className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                     printMode === 'thermal'
                       ? 'border-teal-500 bg-teal-50 text-teal-700'
-                      : 'border-slate-300 text-slate-600'
+                      : 'border-slate-300 bg-white text-slate-600'
                   }`}
                 >
                   {t('printThermal')}
@@ -1134,6 +1128,14 @@ export default function Invoices({
                 </Button>
               </div>
             </div>
+          }
+        >
+          <div className="space-y-4">
+            {printingOfflineRef && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 text-xs print:hidden">
+                {t('savedOffline')}
+              </div>
+            )}
             <div
               ref={invoicePrintRef}
               className={`print-area ${printMode === 'thermal' ? 'print-thermal' : ''}`}

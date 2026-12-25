@@ -390,10 +390,102 @@ export default function Customers({
 
         <Card className={`lg:col-span-3 ${!selected ? 'hidden lg:block' : ''}`}>
           {!selected ? (
-            <EmptyState
-              icon={<UserCircle className="w-12 h-12" />}
-              text={t('selectCustomerHint')}
-            />
+            <div className="p-5 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-2xl border border-teal-100 bg-teal-50/60 p-4 flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
+                    <UsersIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-600">{t('totalCustomers')}</p>
+                    <p className="text-2xl font-bold text-slate-900" dir="ltr">
+                      {customers.length}
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-rose-100 bg-rose-50/60 p-4 flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                    <HandCoins className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-600">{t('totalDebt')}</p>
+                    <p className="text-xl font-bold text-rose-700 whitespace-nowrap" dir="ltr">
+                      {fmtMoney(
+                        lang,
+                        customers.reduce((s, c) => s + Number(c.unpaid_debt || 0), 0),
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                  <h4 className="text-sm font-bold text-slate-800">{t('topCustomersByPurchases')}</h4>
+                  {[...customers]
+                    .sort((a, b) => Number(b.total_purchases) - Number(a.total_purchases))
+                    .slice(0, 3)
+                    .map((c, idx) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSelectedId(c.id)}
+                        className="w-full text-start flex items-center justify-between gap-2 rounded-xl bg-slate-50 hover:bg-teal-50 px-3 py-2 transition"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="w-5 h-5 rounded-full bg-teal-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="text-xs sm:text-sm font-medium text-slate-800 truncate">
+                            {c.shop_name || c.name}
+                          </span>
+                        </span>
+                        <span className="text-xs font-bold text-teal-700 whitespace-nowrap" dir="ltr">
+                          {fmtMoney(lang, c.total_purchases)}
+                        </span>
+                      </button>
+                    ))}
+                  {customers.length === 0 && (
+                    <p className="text-xs text-slate-400">{t('noCustomers')}</p>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                  <h4 className="text-sm font-bold text-slate-800">{t('topCustomersByDebt')}</h4>
+                  {[...customers]
+                    .filter((c) => Number(c.unpaid_debt) > 0)
+                    .sort((a, b) => Number(b.unpaid_debt) - Number(a.unpaid_debt))
+                    .slice(0, 3)
+                    .map((c, idx) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSelectedId(c.id)}
+                        className="w-full text-start flex items-center justify-between gap-2 rounded-xl bg-slate-50 hover:bg-rose-50 px-3 py-2 transition"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="text-xs sm:text-sm font-medium text-slate-800 truncate">
+                            {c.shop_name || c.name}
+                          </span>
+                        </span>
+                        <span className="text-xs font-bold text-rose-700 whitespace-nowrap" dir="ltr">
+                          {fmtMoney(lang, c.unpaid_debt)}
+                        </span>
+                      </button>
+                    ))}
+                  {customers.every((c) => Number(c.unpaid_debt) <= 0) && (
+                    <p className="text-xs text-emerald-700">{t('noDebtSelected')}</p>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-center text-xs text-slate-400 pt-1">
+                {t('customersSummaryHint')}
+              </p>
+            </div>
           ) : (
             <>
               <CardHeader
@@ -611,9 +703,8 @@ export default function Customers({
           size="lg"
           onClose={() => setShowStatement(false)}
           title={`${t('customerStatement')} — ${selected.shop_name || selected.name}`}
-        >
-          <div className="space-y-4">
-            <div className="sticky top-0 z-10 bg-white/95 flex flex-wrap items-center justify-end gap-2 py-2 border-b border-slate-100 print:hidden">
+          toolbar={
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="secondary" onClick={() => setShowStatement(false)}>
                 {t('close')}
               </Button>
@@ -630,6 +721,9 @@ export default function Customers({
                 {t('printPdf')}
               </Button>
             </div>
+          }
+        >
+          <div className="space-y-4">
             <div ref={statementPrintRef} className="print-area">
               <div className="border-2 border-slate-900 rounded-md p-3 sm:p-6 bg-white space-y-4">
                 <DocumentHeader

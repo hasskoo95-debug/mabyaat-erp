@@ -1,7 +1,7 @@
 {
   "name": "mabyaat-erp",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Mabyaat ERP — Sales, Inventory, Customers, Treasury & Reports (Web + Desktop)",
   "type": "module",
   "main": "electron/main.cjs",

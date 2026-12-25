@@ -141,12 +141,14 @@ export function Modal({
   open,
   onClose,
   title,
+  toolbar,
   children,
   size = 'md',
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  toolbar?: ReactNode;
   children: ReactNode;
   size?: 'md' | 'lg' | 'xl';
 }) {
@@ -161,14 +163,14 @@ export function Modal({
 
   if (!open) return null;
   const maxW =
-    size === 'xl' ? 'max-w-4xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-md';
+    size === 'xl' ? 'max-w-5xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-md';
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 print:hidden">
       <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} />
       <div
         className={`relative bg-white rounded-2xl shadow-xl w-full ${maxW} mx-auto max-h-[92vh] flex flex-col overflow-hidden`}
       >
-        <div className="sticky top-0 z-10 bg-white flex items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">
+        <div className="bg-white flex items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 shrink-0">
           <h3 className="text-base sm:text-lg font-semibold text-slate-900 truncate">{title}</h3>
           <button
             onClick={onClose}
@@ -180,6 +182,11 @@ export function Modal({
             </svg>
           </button>
         </div>
+        {toolbar && (
+          <div className="bg-slate-50 border-b border-slate-200 px-3 sm:px-6 py-2.5 shrink-0 print:hidden">
+            {toolbar}
+          </div>
+        )}
         <div className="overflow-y-auto flex-1 p-3 sm:p-6 pb-20 sm:pb-6">{children}</div>
       </div>
     </div>

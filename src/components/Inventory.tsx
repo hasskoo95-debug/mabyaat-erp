@@ -48,6 +48,7 @@ export default function Inventory({ lang, products, movements, customers, curren
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
+  const [lowStockOnly, setLowStockOnly] = useState(false);
   const [form, setForm] = useState({
     product_code: '',
     name: '',
@@ -78,15 +79,18 @@ export default function Inventory({ lang, products, movements, customers, curren
     ? products.find((p) => p.id === logProductId) ?? null
     : null;
 
-  const lowStock = products.filter((p) => p.min_stock_units > 0 && p.stock_units <= p.min_stock_units);
+  const isProductLow = (p: Product) =>
+    p.stock_units <= 0 || (p.min_stock_units > 0 && p.stock_units <= p.min_stock_units);
+  const lowStock = products.filter(isProductLow);
   const q = search.trim().toLowerCase();
-  const filteredProducts = q
-    ? products.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          String(p.product_code ?? '').includes(q),
-      )
-    : products;
+  const filteredProducts = products.filter((p) => {
+    if (lowStockOnly && !isProductLow(p)) return false;
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      String(p.product_code ?? '').includes(q)
+    );
+  });
   const productByCode = (name: string, code: number | null) =>
     `${code != null ? `${code} — ` : ''}${name}`;
   const customerLabel = (id: string | null) => {
@@ -268,8 +272,29 @@ export default function Inventory({ lang, products, movements, customers, curren
         />
         {error && <div className="px-5 pt-4"><ErrorBanner message={error} /></div>}
         {products.length > 0 && (
-          <div className="px-5 pt-4">
-            <SearchInput value={search} onChange={setSearch} placeholder={t('searchPlaceholderProducts')} />
+          <div className="px-4 sm:px-5 pt-4 flex flex-wrap items-center gap-3">
+            <div className="flex-1 min-w-[200px]">
+              <SearchInput value={search} onChange={setSearch} placeholder={t('searchPlaceholderProducts')} />
+            </div>
+            <button
+              type="button"
+              onClick={() => setLowStockOnly((v) => !v)}
+              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs sm:text-sm font-medium transition whitespace-nowrap ${
+                lowStockOnly
+                  ? 'border-rose-500 bg-rose-600 text-white shadow-sm'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700'
+              }`}
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{t('lowStockOnly')}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                  lowStockOnly ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700'
+                }`}
+              >
+                {lowStock.length}
+              </span>
+            </button>
           </div>
         )}
         {filteredProducts.length === 0 ? (
@@ -279,92 +304,108 @@ export default function Inventory({ lang, products, movements, customers, curren
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs sm:text-sm">
               <thead>
-                <tr className="text-slate-500 border-b border-slate-100">
-                  <th className="text-start px-4 py-3 font-medium">{t('productCode')}</th>
-                  <th className="text-start px-4 py-3 font-medium">{t('productName')}</th>
-                  <th className="text-start px-4 py-3 font-medium">{t('packType')}</th>
-                  {isAdmin && <th className="text-start px-4 py-3 font-medium">{t('unitCost')}</th>}
-                  <th className="text-start px-4 py-3 font-medium">{t('regularPrice')}</th>
-                  <th className="text-start px-4 py-3 font-medium">{t('warehousePrice')}</th>
-                  <th className="text-start px-4 py-3 font-medium">{t('stockDisplay')}</th>
-                  <th className="text-start px-4 py-3 font-medium">{t('actions')}</th>
+                <tr className="text-slate-600 border-b border-slate-100">
+                  <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('productCode')}</th>
+                  <th className="text-start px-2.5 py-2.5 font-medium">{t('productName')}</th>
+                  <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('packType')}</th>
+                  {isAdmin && <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('unitCost')}</th>}
+                  <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('regularPrice')}</th>
+                  <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('warehousePrice')}</th>
+                  <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('stockDisplay')}</th>
+                  <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('stockStatus')}</th>
+                  <th className="text-start px-2.5 py-2.5 font-medium whitespace-nowrap">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredProducts.map((p) => {
-                  const isLow = p.min_stock_units > 0 && p.stock_units <= p.min_stock_units;
+                  const isOut = p.stock_units <= 0;
+                  const isLow = !isOut && p.min_stock_units > 0 && p.stock_units <= p.min_stock_units;
                   return (
                     <tr
                       key={p.id}
-                      className={`border-b border-slate-50 transition ${isLow ? 'bg-rose-50/70' : 'hover:bg-slate-50/60'}`}
+                      className={`border-b border-slate-50 transition ${
+                        isOut ? 'bg-rose-50/90' : isLow ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'
+                      }`}
                     >
-                      <td className="px-4 py-3.5 text-slate-500 font-medium" dir="ltr">
+                      <td className="px-2.5 py-2.5 text-slate-500 font-medium whitespace-nowrap" dir="ltr">
                         {p.product_code ?? '—'}
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-2.5 py-2.5">
                         <p className="font-medium text-slate-800">{p.name}</p>
                         {p.size_value > 0 && (
-                          <p className="text-xs text-slate-400" dir="ltr">
+                          <p className="text-[11px] text-slate-400" dir="ltr">
                             {p.size_value} {p.size_unit}
                           </p>
                         )}
                       </td>
-                      <td className="px-4 py-3.5 text-slate-600">
+                      <td className="px-2.5 py-2.5 text-slate-600 whitespace-nowrap">
                         {p.pack_type || '—'}
-                        <span className="block text-xs text-slate-400" dir="ltr">
-                          {fmtNumber(lang, p.units_per_pack)}× / {t('packType')}
+                        <span className="block text-[11px] text-slate-400" dir="ltr">
+                          {fmtNumber(lang, p.units_per_pack)}×
                         </span>
                       </td>
                       {isAdmin && (
-                        <td className="px-4 py-3.5 text-slate-600">
-                          {fmtMoney(lang, p.cost_price ?? 0)}
-                          <span className="block text-xs text-slate-400" dir="ltr">
-                            {fmtMoney(lang, (p.cost_price ?? 0) * p.units_per_pack)} / {t('fullPack')}
+                        <td className="px-2.5 py-2.5 text-slate-600 whitespace-nowrap">
+                          <span dir="ltr">{fmtMoney(lang, p.cost_price ?? 0)}</span>
+                          <span className="block text-[11px] text-slate-400" dir="ltr">
+                            {fmtMoney(lang, (p.cost_price ?? 0) * p.units_per_pack)}
                           </span>
                         </td>
                       )}
-                      <td className="px-4 py-3.5 text-slate-700">
-                        {fmtMoney(lang, p.regular_price)}
-                        <span className="block text-xs text-slate-400" dir="ltr">
-                          {fmtMoney(lang, p.regular_price * p.units_per_pack)} / {t('fullPack')}
+                      <td className="px-2.5 py-2.5 text-slate-700 whitespace-nowrap">
+                        <span dir="ltr">{fmtMoney(lang, p.regular_price)}</span>
+                        <span className="block text-[11px] text-slate-400" dir="ltr">
+                          {fmtMoney(lang, p.regular_price * p.units_per_pack)}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5 text-slate-700">
-                        {fmtMoney(lang, p.warehouse_price)}
-                        <span className="block text-xs text-slate-400" dir="ltr">
-                          {fmtMoney(lang, p.warehouse_price * p.units_per_pack)} / {t('fullPack')}
+                      <td className="px-2.5 py-2.5 text-slate-700 whitespace-nowrap">
+                        <span dir="ltr">{fmtMoney(lang, p.warehouse_price)}</span>
+                        <span className="block text-[11px] text-slate-400" dir="ltr">
+                          {fmtMoney(lang, p.warehouse_price * p.units_per_pack)}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
                         <span
-                          className={`inline-flex flex-col rounded-lg px-2.5 py-1 text-xs font-medium ${
-                            isLow
+                          className={`inline-flex flex-col rounded-lg px-2 py-1 text-[11px] font-medium ${
+                            isOut
                               ? 'bg-rose-100 text-rose-700'
-                              : p.stock_units > 0
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-500'
+                              : isLow
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-50 text-emerald-700'
                           }`}
                         >
                           <span dir="ltr">
                             {Math.floor(p.stock_units / p.units_per_pack)} {t('packsCount')} +{' '}
                             {p.stock_units % p.units_per_pack} {t('unitsSold')}
                           </span>
-                          <span dir="ltr" className="text-[10px] opacity-75">
+                          <span dir="ltr" className="text-[10px] opacity-80">
                             {fmtNumber(lang, p.stock_units)} {t('unitsSold')}
                           </span>
-                          {isLow && <span className="font-bold">{t('lowStock')}</span>}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-1">
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            isOut
+                              ? 'bg-rose-600 text-white'
+                              : isLow
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {isOut ? t('statusOut') : isLow ? t('statusLow') : t('statusAvailable')}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center gap-0.5">
                           <button
                             onClick={() => {
                               setLogProductId(p.id);
                               setShowLog(true);
                             }}
-                            className="p-2 rounded-lg text-teal-600 hover:bg-teal-50 transition"
+                            className="p-1.5 rounded-lg text-teal-600 hover:bg-teal-50 transition"
                             aria-label={t('stockCard')}
                             title={t('stockCard')}
                           >
@@ -380,7 +421,7 @@ export default function Inventory({ lang, products, movements, customers, curren
                                   setRestockNote('');
                                   setRestockError('');
                                 }}
-                                className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
+                                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
                                 aria-label={t('restock')}
                                 title={t('restock')}
                               >
@@ -388,14 +429,14 @@ export default function Inventory({ lang, products, movements, customers, curren
                               </button>
                               <button
                                 onClick={() => openEdit(p)}
-                                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 transition"
                                 aria-label={t('editProduct')}
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
                               <button
                                 onClick={() => remove(p)}
-                                className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 transition"
+                                className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition"
                                 aria-label={t('deleteProduct')}
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -598,6 +639,7 @@ export default function Inventory({ lang, products, movements, customers, curren
 
       <Modal
         open={showLog}
+        size="xl"
         onClose={() => {
           setShowLog(false);
           setLogProductId(null);
@@ -609,16 +651,16 @@ export default function Inventory({ lang, products, movements, customers, curren
         {visibleMovements.length === 0 ? (
           <EmptyState icon={<ClipboardList className="w-10 h-10" />} text={t('noMovements')} />
         ) : (
-          <div className="overflow-x-auto -mx-2">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs sm:text-sm">
               <thead>
-                <tr className="text-slate-500 border-b border-slate-100">
-                  <th className="text-start px-2 py-2 font-medium">{t('date')}</th>
-                  <th className="text-start px-2 py-2 font-medium">{t('productCode')}</th>
-                  <th className="text-start px-2 py-2 font-medium">{t('movementType')}</th>
-                  <th className="text-start px-2 py-2 font-medium">{t('quantity')}</th>
-                  <th className="text-start px-2 py-2 font-medium">{t('linkedCustomer')}</th>
-                  <th className="text-start px-2 py-2 font-medium">{t('invoiceNo')}</th>
+                <tr className="text-slate-600 border-b border-slate-200 bg-slate-50">
+                  <th className="text-start px-2 py-2.5 font-semibold whitespace-nowrap">{t('date')}</th>
+                  <th className="text-start px-2 py-2.5 font-semibold whitespace-nowrap">{t('productCode')}</th>
+                  <th className="text-start px-2 py-2.5 font-semibold whitespace-nowrap">{t('movementType')}</th>
+                  <th className="text-start px-2 py-2.5 font-semibold whitespace-nowrap">{t('quantity')}</th>
+                  <th className="text-start px-2 py-2.5 font-semibold">{t('linkedCustomer')}</th>
+                  <th className="text-start px-2 py-2.5 font-semibold whitespace-nowrap">{t('invoiceNo')}</th>
                 </tr>
               </thead>
               <tbody>
