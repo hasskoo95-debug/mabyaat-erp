@@ -108,7 +108,7 @@ const strings = {
   selectCustomerHint: { ar: 'اختر عميلاً لعرض تفاصيله', en: 'Select a customer to view their details' },
   deleteCustomer: { ar: 'حذف العميل', en: 'Delete Customer' },
   remainingAfter: { ar: 'المتبقي بعد التحصيل', en: 'Remaining after collection' },
-  collectionReceipt: { ar: 'إيصال تحصيل', en: 'Collection Receipt' },
+  collectionReceipt: { ar: 'إيصال استلام نقدية (Receipt)', en: 'Payment Receipt' },
   collectionReceiptNo: { ar: 'رقم الإيصال', en: 'Receipt No.' },
   paymentDetails: { ar: 'تفاصيل الدفع', en: 'Payment Details' },
 
@@ -198,7 +198,7 @@ const strings = {
   },
   noResults: { ar: 'لا نتائج', en: 'No results' },
   selectItem: { ar: 'اختر من القائمة', en: 'Select from the list' },
-  collectPayment: { ar: 'تحصيل مالي', en: 'Collection Receipt' },
+  collectPayment: { ar: 'إيصال استلام نقدية (Receipt)', en: 'Payment Receipt' },
   collectPaymentDesc: {
     ar: 'تسجيل دفعة من عميل — تُخصم من الدين وتُضاف كإيداع بالخزينة',
     en: 'Record a customer payment — reduces debt and adds a treasury deposit',

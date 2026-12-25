@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   FileBarChart,
   CalendarDays,
@@ -24,6 +24,7 @@ import { DocumentHeader } from './DocumentLayout';
 import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import {
   downloadCsv,
+  printElement,
   todayISO,
   monthISO,
   dayBounds,
@@ -57,6 +58,7 @@ export default function Reports({
   const [fromDate, setFromDate] = useState(todayISO());
   const [toDate, setToDate] = useState(todayISO());
   const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all');
+  const reportPrintRef = useRef<HTMLDivElement>(null);
 
   const bounds = useMemo(() => {
     if (mode === 'daily') return dayBounds(day);
@@ -269,14 +271,14 @@ export default function Reports({
                 <FileSpreadsheet className="w-4 h-4" />
                 {t('exportCsv')}
               </Button>
-              <Button onClick={() => window.print()}>
+              <Button onClick={() => printElement(reportPrintRef.current, 'a4')}>
                 <Printer className="w-4 h-4" />
                 {t('printReport')}
               </Button>
             </div>
           }
         />
-        <div className="p-5 space-y-5 print-area">
+        <div ref={reportPrintRef} className="p-5 space-y-5 print-area">
           {/* Official Print Header (shown on paper / PDF only) */}
           <div className="print-only-header">
             <DocumentHeader

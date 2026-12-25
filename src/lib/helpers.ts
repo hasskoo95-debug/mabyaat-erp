@@ -25,6 +25,24 @@ export function downloadJson(filename: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+export function parseMoneyInput(raw: string): string {
+  // Strip commas, spaces, and any non-numeric characters except a single dot
+  const cleaned = String(raw ?? '').replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  if (parts.length <= 1) return cleaned;
+  return `${parts[0]}.${parts.slice(1).join('')}`;
+}
+
+export function formatMoneyInput(raw: string): string {
+  const clean = parseMoneyInput(raw);
+  if (!clean) return '';
+  const hasDot = clean.includes('.');
+  const [intPartRaw, decPart = ''] = clean.split('.');
+  const intNormalized = intPartRaw.replace(/^0+(?=\d)/, '');
+  const intFormatted = (intNormalized || '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return hasDot ? `${intFormatted}.${decPart}` : intFormatted;
+}
+
 function normalizePhone(phone: string): string {
   let p = phone.replace(/[^\d+]/g, '');
   if (p.startsWith('+')) p = p.slice(1);
@@ -40,8 +58,57 @@ export function openWhatsApp(phone: string, message: string) {
   window.open(base, '_blank', 'noopener,noreferrer');
 }
 
+/**
+ * Print an element via a clean portal directly under <body>, hiding #root
+ * during @media print so position:fixed / overflow:hidden modals never produce blank pages.
+ */
+export function printElement(sourceEl: HTMLElement | null, mode: 'a4' | 'thermal' = 'a4') {
+  if (!sourceEl) {
+    window.print();
+    return;
+  }
+
+  let portal = document.getElementById('mabyaat-print-portal');
+  if (!portal) {
+    portal = document.createElement('div');
+    portal.id = 'mabyaat-print-portal';
+    document.body.appendChild(portal);
+  }
+
+  portal.innerHTML = '';
+  portal.className = mode === 'thermal' ? 'print-portal-thermal' : 'print-portal-a4';
+
+  const clone = sourceEl.cloneNode(true) as HTMLElement;
+  clone.classList.remove('overflow-x-auto', 'max-h-[90vh]', 'max-h-[92vh]', 'overflow-y-auto');
+  // Remove horizontal scroll wrappers inside cloned print content so full table prints cleanly
+  clone.querySelectorAll('.overflow-x-auto').forEach((el) => {
+    el.classList.remove('overflow-x-auto');
+  });
+  portal.appendChild(clone);
+
+  document.body.classList.add('is-printing-portal');
+
+  const cleanup = () => {
+    document.body.classList.remove('is-printing-portal');
+    if (portal) portal.innerHTML = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+
+  // Allow browser layout to settle before opening the print dialog
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.print();
+      // Fallback cleanup in case afterprint doesn't fire on some mobile browsers
+      window.setTimeout(cleanup, 1500);
+    });
+  });
+}
+
 export function printArea() {
-  window.print();
+  const el = document.querySelector('.print-area') as HTMLElement | null;
+  const isThermal = !!el?.classList.contains('print-thermal');
+  printElement(el, isThermal ? 'thermal' : 'a4');
 }
 
 function pad2(n: number): string {

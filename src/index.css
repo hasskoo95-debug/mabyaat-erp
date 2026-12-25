@@ -25,96 +25,107 @@ html[lang='en'] {
   animation: fade-in 0.25s ease-out;
 }
 
+/* Print portal is hidden on screen */
+#mabyaat-print-portal {
+  display: none;
+}
+
+.print-only-header {
+  display: none;
+}
+
 @media print {
   @page {
-    size: auto;
+    size: A4 auto;
     margin: 10mm;
   }
 
   html,
   body {
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
     font-family: 'Cairo', 'Inter', Arial, sans-serif !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 
-  header,
-  nav,
-  aside,
-  button,
-  input,
-  select,
-  textarea,
-  .print-hidden,
-  .print\:hidden {
+  /* Clean Print Portal mode: hide #root completely and show only the direct <body> portal */
+  body.is-printing-portal #root {
     display: none !important;
   }
 
-  body * {
-    visibility: hidden;
+  body.is-printing-portal #mabyaat-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: visible !important;
   }
 
-  .print-area,
-  .print-area * {
-    visibility: visible !important;
+  body.is-printing-portal #mabyaat-print-portal.print-portal-thermal {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 2mm !important;
+    font-size: 11px !important;
+  }
+
+  body.is-printing-portal #mabyaat-print-portal.print-portal-thermal * {
+    font-size: 11px !important;
+  }
+
+  #mabyaat-print-portal * {
     color: #000000 !important;
     text-shadow: none !important;
     box-shadow: none !important;
   }
 
-  .print-area {
-    position: absolute !important;
-    inset: 0 0 auto 0 !important;
-    width: 100% !important;
-    background: #ffffff !important;
-    padding: 0 !important;
-    margin: 0 !important;
+  #mabyaat-print-portal .print-only-header {
+    display: block !important;
   }
 
-  .print-area table {
+  #mabyaat-print-portal .print-hidden,
+  #mabyaat-print-portal .print\:hidden,
+  .print-hidden,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  #mabyaat-print-portal .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  #mabyaat-print-portal table {
     width: 100% !important;
     border-collapse: collapse !important;
     font-size: 11px !important;
     page-break-inside: auto !important;
   }
 
-  .print-area tr {
+  #mabyaat-print-portal tr {
     page-break-inside: avoid !important;
     page-break-after: auto !important;
   }
 
-  .print-area th,
-  .print-area td {
+  #mabyaat-print-portal th,
+  #mabyaat-print-portal td {
     border: 1px solid #000000 !important;
     padding: 5px 7px !important;
     color: #000000 !important;
     background: #ffffff !important;
   }
 
-  .print-area thead th {
+  #mabyaat-print-portal thead th {
     background: #e5e7eb !important;
     font-weight: 700 !important;
   }
-
-  .print-area.print-thermal {
-    width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 auto !important;
-    font-size: 11px !important;
-    padding: 2mm !important;
-  }
-
-  .print-area.print-thermal * {
-    font-size: 11px !important;
-  }
-
-  .print-only-header {
-    display: block !important;
-  }
-}
-
-.print-only-header {
-  display: none;
 }

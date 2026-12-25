@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ShoppingCart,
   Plus,
@@ -16,6 +16,7 @@ import {
   CardHeader,
   Field,
   inputClass,
+  MoneyInput,
   Button,
   Modal,
   EmptyState,
@@ -41,7 +42,7 @@ import {
   returnInvoiceItems,
   deleteInvoice,
 } from '../lib/api';
-import { downloadCsv, openWhatsApp, printArea, todayISO } from '../lib/helpers';
+import { downloadCsv, openWhatsApp, printElement, todayISO } from '../lib/helpers';
 import type {
   AccountType,
   AppUser,
@@ -108,6 +109,7 @@ export default function Invoices({
   const [printingOfflineRef, setPrintingOfflineRef] = useState<string | null>(null);
   const [printMode, setPrintMode] = useState<'a4' | 'thermal'>('a4');
   const [showCollect, setShowCollect] = useState(false);
+  const invoicePrintRef = useRef<HTMLDivElement>(null);
 
   // Partial / item-level return state
   const [returnInv, setReturnInv] = useState<Invoice | null>(null);
@@ -876,24 +878,10 @@ export default function Invoices({
             <div className="space-y-3 rounded-xl border border-teal-100 bg-teal-50/40 p-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label={`${t('paidCashNow')} (UGX)`}>
-                  <input
-                    className={inputClass}
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={paidCash}
-                    onChange={(e) => setPaidCash(e.target.value)}
-                  />
+                  <MoneyInput value={paidCash} onChange={setPaidCash} />
                 </Field>
                 <Field label={`${t('paidMomoNow')} (UGX)`}>
-                  <input
-                    className={inputClass}
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={paidMomo}
-                    onChange={(e) => setPaidMomo(e.target.value)}
-                  />
+                  <MoneyInput value={paidMomo} onChange={setPaidMomo} />
                 </Field>
               </div>
               {paidMomoNum > 0 && (
@@ -1083,6 +1071,7 @@ export default function Invoices({
       {printing && (
         <Modal
           open
+          size="lg"
           onClose={() => {
             setPrinting(null);
             setPrintingOfflineRef(null);
@@ -1099,31 +1088,54 @@ export default function Invoices({
                 {t('savedOffline')}
               </div>
             )}
-            <div className="flex items-center gap-2 print:hidden">
-              <button
-                type="button"
-                onClick={() => setPrintMode('a4')}
-                className={`flex-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                  printMode === 'a4'
-                    ? 'border-teal-500 bg-teal-50 text-teal-700'
-                    : 'border-slate-300 text-slate-600'
-                }`}
-              >
-                {t('printA4')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrintMode('thermal')}
-                className={`flex-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                  printMode === 'thermal'
-                    ? 'border-teal-500 bg-teal-50 text-teal-700'
-                    : 'border-slate-300 text-slate-600'
-                }`}
-              >
-                {t('printThermal')}
-              </button>
+            <div className="sticky top-0 z-10 bg-white/95 flex flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-100 print:hidden">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPrintMode('a4')}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    printMode === 'a4'
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-slate-300 text-slate-600'
+                  }`}
+                >
+                  {t('printA4')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintMode('thermal')}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    printMode === 'thermal'
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-slate-300 text-slate-600'
+                  }`}
+                >
+                  {t('printThermal')}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" onClick={() => setPrinting(null)}>
+                  {t('close')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    openWhatsApp(customerPhone(printing.customer_id), invoiceText(printing))
+                  }
+                >
+                  <MessageCircle className="w-4 h-4 text-emerald-600" />
+                  {t('sendWhatsApp')}
+                </Button>
+                <Button onClick={() => printElement(invoicePrintRef.current, printMode)}>
+                  <Printer className="w-4 h-4" />
+                  {t('printInvoice')}
+                </Button>
+              </div>
             </div>
-            <div className={`print-area ${printMode === 'thermal' ? 'print-thermal' : ''}`}>
+            <div
+              ref={invoicePrintRef}
+              className={`print-area ${printMode === 'thermal' ? 'print-thermal' : ''}`}
+            >
               <div className="border-2 border-slate-900 rounded-md p-4 text-sm space-y-4 bg-white">
                 <DocumentHeader
                   lang={lang}
@@ -1248,24 +1260,6 @@ export default function Invoices({
                   createdBy={printing.created_by}
                 />
               </div>
-            </div>
-            <div className="flex justify-end gap-2 print:hidden">
-              <Button variant="secondary" onClick={() => setPrinting(null)}>
-                {t('close')}
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  openWhatsApp(customerPhone(printing.customer_id), invoiceText(printing))
-                }
-              >
-                <MessageCircle className="w-4 h-4 text-emerald-600" />
-                {t('sendWhatsApp')}
-              </Button>
-              <Button onClick={printArea}>
-                <Printer className="w-4 h-4" />
-                {t('printInvoice')}
-              </Button>
             </div>
           </div>
         </Modal>

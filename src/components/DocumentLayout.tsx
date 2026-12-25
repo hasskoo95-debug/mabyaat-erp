@@ -82,23 +82,25 @@ export function ItemsTable({
   children: ReactNode;
 }) {
   return (
-    <table className="w-full border-collapse text-xs">
-      <thead>
-        <tr className="bg-slate-100">
-          {headers.map((h, i) => (
-            <th
-              key={i}
-              className={`border border-slate-300 px-2 py-1.5 font-bold text-slate-700 ${
-                i === 0 ? 'text-start' : 'text-center'
-              }`}
-            >
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
+    <div className="overflow-x-auto w-full">
+      <table className="w-full border-collapse text-xs sm:text-sm">
+        <thead>
+          <tr className="bg-slate-100">
+            {headers.map((h, i) => (
+              <th
+                key={i}
+                className={`border border-slate-300 px-2 py-1.5 font-bold text-slate-800 whitespace-nowrap ${
+                  i === 0 ? 'text-start' : 'text-center'
+                }`}
+              >
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
   );
 }
 

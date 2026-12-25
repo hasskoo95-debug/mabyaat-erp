@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Users as UsersIcon,
   Plus,
@@ -18,6 +18,7 @@ import {
   CardHeader,
   Field,
   inputClass,
+  MoneyInput,
   Button,
   Modal,
   EmptyState,
@@ -37,7 +38,7 @@ import {
 import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import { friendlyError } from '../lib/supabase';
 import { insertCustomer, updateCustomer, deleteCustomer } from '../lib/api';
-import { downloadCsv, openWhatsApp, printArea, todayISO } from '../lib/helpers';
+import { downloadCsv, openWhatsApp, printElement, todayISO } from '../lib/helpers';
 import type {
   AppUser,
   CollectionReceipt,
@@ -88,6 +89,7 @@ export default function Customers({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [collectForId, setCollectForId] = useState<string | null>(null);
   const [showStatement, setShowStatement] = useState(false);
+  const statementPrintRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (selectedId && !customers.some((c) => c.id === selectedId)) {
@@ -567,12 +569,9 @@ export default function Customers({
               />
             </Field>
             <Field label={`${t('creditLimit')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
+              <MoneyInput
                 value={form.credit_limit}
-                onChange={(e) => setForm({ ...form, credit_limit: e.target.value })}
+                onChange={(v) => setForm({ ...form, credit_limit: v })}
               />
             </Field>
           </div>
@@ -606,12 +605,30 @@ export default function Customers({
       {showStatement && selected && (
         <Modal
           open
+          size="lg"
           onClose={() => setShowStatement(false)}
           title={`${t('customerStatement')} — ${selected.shop_name || selected.name}`}
         >
           <div className="space-y-4">
-            <div className="print-area">
-              <div className="border-2 border-slate-800 rounded-md p-4 bg-white space-y-4">
+            <div className="sticky top-0 z-10 bg-white/95 flex flex-wrap items-center justify-end gap-2 py-2 border-b border-slate-100 print:hidden">
+              <Button variant="secondary" onClick={() => setShowStatement(false)}>
+                {t('close')}
+              </Button>
+              <Button variant="secondary" onClick={exportStatementCsv}>
+                <FileSpreadsheet className="w-4 h-4" />
+                {t('exportCsv')}
+              </Button>
+              <Button variant="secondary" onClick={shareStatementWhatsApp}>
+                <MessageCircle className="w-4 h-4 text-emerald-600" />
+                {t('sendWhatsApp')}
+              </Button>
+              <Button onClick={() => printElement(statementPrintRef.current, 'a4')}>
+                <Printer className="w-4 h-4" />
+                {t('printPdf')}
+              </Button>
+            </div>
+            <div ref={statementPrintRef} className="print-area">
+              <div className="border-2 border-slate-900 rounded-md p-3 sm:p-6 bg-white space-y-4">
                 <DocumentHeader
                   lang={lang}
                   settings={settings}
@@ -627,7 +644,7 @@ export default function Customers({
                   {selected.phone && (
                     <DocInfoRow
                       label={t('phone')}
-                      value={<span dir="ltr">{selected.phone}</span>}
+                      value={<span dir="ltr" className="whitespace-nowrap">{selected.phone}</span>}
                     />
                   )}
                 </CustomerBox>
@@ -652,20 +669,20 @@ export default function Customers({
                   ) : (
                     statementRows.map((row, idx) => (
                       <tr key={idx}>
-                        <td className="border border-slate-300 px-2 py-1 whitespace-nowrap">
+                        <td className="border border-slate-300 px-2 py-1.5 whitespace-nowrap text-xs sm:text-sm">
                           {fmtDate(lang, row.date)}
                         </td>
-                        <td className="border border-slate-300 px-2 py-1 text-center" dir="ltr">
+                        <td className="border border-slate-300 px-2 py-1.5 text-center whitespace-nowrap text-xs sm:text-sm" dir="ltr">
                           {row.ref}
                         </td>
-                        <td className="border border-slate-300 px-2 py-1 text-center" dir="ltr">
+                        <td className="border border-slate-300 px-2 py-1.5 text-center whitespace-nowrap text-xs sm:text-sm" dir="ltr">
                           {row.debit > 0 ? fmtMoney(lang, row.debit) : '—'}
                         </td>
-                        <td className="border border-slate-300 px-2 py-1 text-center" dir="ltr">
+                        <td className="border border-slate-300 px-2 py-1.5 text-center whitespace-nowrap text-xs sm:text-sm" dir="ltr">
                           {row.credit > 0 ? fmtMoney(lang, row.credit) : '—'}
                         </td>
                         <td
-                          className="border border-slate-300 px-2 py-1 text-center font-bold"
+                          className="border border-slate-300 px-2 py-1.5 text-center font-bold whitespace-nowrap text-xs sm:text-sm"
                           dir="ltr"
                         >
                           {fmtMoney(lang, row.balance)}
@@ -675,15 +692,15 @@ export default function Customers({
                   )}
                 </ItemsTable>
                 <TotalsBox>
-                  <div className="flex justify-between py-1 text-xs">
-                    <span className="text-slate-600">{t('totalPurchases')}</span>
-                    <span className="font-bold" dir="ltr">
+                  <div className="flex justify-between gap-3 py-1 text-xs sm:text-sm">
+                    <span className="text-slate-700">{t('totalPurchases')}</span>
+                    <span className="font-bold whitespace-nowrap" dir="ltr">
                       {fmtMoney(lang, selected.total_purchases)}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1 text-sm border-t border-slate-200">
+                  <div className="flex justify-between gap-3 py-1 text-sm border-t border-slate-300">
                     <span className="font-bold text-slate-900">{t('totalOwed')}</span>
-                    <span className="font-bold text-rose-700" dir="ltr">
+                    <span className="font-bold text-rose-700 whitespace-nowrap" dir="ltr">
                       {fmtMoney(lang, selected.unpaid_debt)}
                     </span>
                   </div>
@@ -696,23 +713,6 @@ export default function Customers({
                   createdBy={currentUser.username}
                 />
               </div>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 print:hidden">
-              <Button variant="secondary" onClick={() => setShowStatement(false)}>
-                {t('close')}
-              </Button>
-              <Button variant="secondary" onClick={exportStatementCsv}>
-                <FileSpreadsheet className="w-4 h-4" />
-                {t('exportCsv')}
-              </Button>
-              <Button variant="secondary" onClick={shareStatementWhatsApp}>
-                <MessageCircle className="w-4 h-4 text-emerald-600" />
-                {t('sendWhatsApp')}
-              </Button>
-              <Button onClick={printArea}>
-                <Printer className="w-4 h-4" />
-                {t('printPdf')}
-              </Button>
             </div>
           </div>
         </Modal>

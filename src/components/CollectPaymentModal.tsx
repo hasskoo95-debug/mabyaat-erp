@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { HandCoins, Printer, MessageCircle, Search } from 'lucide-react';
-import { Field, inputClass, Button, Modal, ErrorBanner, Autocomplete } from './ui';
+import { Field, inputClass, MoneyInput, Button, Modal, ErrorBanner, Autocomplete } from './ui';
 import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import { friendlyError } from '../lib/supabase';
 import { settleDebt } from '../lib/api';
-import { openWhatsApp, printArea } from '../lib/helpers';
+import { openWhatsApp, printElement } from '../lib/helpers';
 import type { AccountType, AppUser, CollectionReceipt, Customer, CompanySettings, Lang } from '../lib/types';
 import { formatReceiptNumber } from '../lib/types';
 import {
@@ -51,6 +51,7 @@ export default function CollectPaymentModal({
   const [doneNo, setDoneNo] = useState<number | null>(null);
   const [doneOfflineRef, setDoneOfflineRef] = useState<string | null>(null);
   const [doneDate, setDoneDate] = useState('');
+  const receiptPrintRef = useRef<HTMLDivElement>(null);
   const [doneSnapshot, setDoneSnapshot] = useState<{
     customer: Customer;
     amount: number;
@@ -148,7 +149,7 @@ export default function CollectPaymentModal({
     `${t('appName')} — ${t('collectionReceipt')} ${docLabel}\n${t('date')}: ${fmtDate(lang, r.date)}\n${t('customerName')}: ${r.customer.name}${r.customer.shop_name ? ` (${r.customer.shop_name})` : ''}\n${t('amount')}: ${fmtMoney(lang, r.amount)}\n${t('paymentMethod')}: ${r.method === 'cash' ? t('cash') : t('mobileMoney')}\n${t('remainingAfter')}: ${fmtMoney(lang, r.remaining)}\n${t('createdBy')}: ${currentUser.username}`;
 
   return (
-    <Modal open onClose={onClose} title={t('collectPayment')}>
+    <Modal open onClose={onClose} title={t('collectPayment')} size={receipt ? 'lg' : 'md'}>
       {!receipt ? (
         <div className="space-y-4">
           <p className="text-xs text-slate-500">{t('collectPaymentDesc')}</p>
@@ -180,13 +181,7 @@ export default function CollectPaymentModal({
                     </p>
                   </div>
                   <Field label={`${t('settlementAmount')} (UGX)`}>
-                    <input
-                      className={inputClass}
-                      type="number"
-                      min="0"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                    />
+                    <MoneyInput value={amount} onChange={setAmount} />
                   </Field>
                   <Field label={t('paymentMethod')}>
                     <div className="grid grid-cols-2 gap-2">
@@ -240,13 +235,29 @@ export default function CollectPaymentModal({
               {t('savedOffline')}
             </div>
           )}
-          <div className="print-area">
-            <div className="border-2 border-slate-800 rounded-md p-5 text-sm bg-white">
+          <div className="flex flex-wrap gap-2 justify-end sticky top-0 z-10 bg-white/95 py-2 border-b border-slate-100 print:hidden">
+            <Button variant="secondary" onClick={onClose}>
+              {t('close')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => openWhatsApp(receipt.customer.phone, receiptText(receipt))}
+            >
+              <MessageCircle className="w-4 h-4" />
+              {t('sendWhatsApp')}
+            </Button>
+            <Button onClick={() => printElement(receiptPrintRef.current, 'a4')}>
+              <Printer className="w-4 h-4" />
+              {t('printReceipt')}
+            </Button>
+          </div>
+          <div ref={receiptPrintRef} className="print-area">
+            <div className="border-2 border-slate-900 rounded-md p-4 sm:p-6 text-xs sm:text-sm bg-white">
               <DocumentHeader
                 lang={lang}
                 settings={settings}
-                titleAr={t('collectionReceipt')}
-                titleEn={t('collectionReceipt')}
+                titleAr="إيصال استلام نقدية (Receipt)"
+                titleEn="Payment Receipt"
                 docNumber={docLabel}
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
@@ -260,24 +271,45 @@ export default function CollectPaymentModal({
                   )}
                 </CustomerBox>
                 <CustomerBox title={t('paymentDetails')}>
-                  <DocInfoRow label={t('amount')} value={fmtMoney(lang, receipt.amount)} />
+                  <DocInfoRow
+                    label={t('date')}
+                    value={<span dir="ltr">{fmtDate(lang, receipt.date)}</span>}
+                  />
                   <DocInfoRow
                     label={t('paymentMethod')}
                     value={receipt.method === 'cash' ? t('cash') : t('mobileMoney')}
                   />
-                  <DocInfoRow label={t('remainingAfter')} value={fmtMoney(lang, receipt.remaining)} />
+                  <DocInfoRow
+                    label={t('remainingAfter')}
+                    value={<span dir="ltr" className="whitespace-nowrap">{fmtMoney(lang, receipt.remaining)}</span>}
+                  />
                 </CustomerBox>
               </div>
+              {receipt.note && (
+                <div className="border border-slate-300 rounded-md p-2.5 mb-4 text-xs">
+                  <span className="text-slate-600 font-semibold">{t('description')}: </span>
+                  <span className="text-slate-900">{receipt.note}</span>
+                </div>
+              )}
               <TotalsBox>
-                <div className="flex justify-between py-1">
-                  <span className="font-bold text-slate-800 text-sm">{t('amount')}</span>
-                  <span className="font-bold text-slate-900 text-sm" dir="ltr">
+                <div className="flex justify-between py-1 gap-3">
+                  <span className="font-bold text-slate-900 text-sm">{t('amount')}</span>
+                  <span className="font-bold text-slate-900 text-sm whitespace-nowrap" dir="ltr">
                     {fmtMoney(lang, receipt.amount)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 gap-3 border-t border-slate-200">
+                  <span className="text-slate-700 text-xs">{t('remainingAfter')}</span>
+                  <span className="font-semibold text-slate-900 text-xs whitespace-nowrap" dir="ltr">
+                    {fmtMoney(lang, receipt.remaining)}
                   </span>
                 </div>
               </TotalsBox>
               <SignatureRow
-                labels={[t('receivedBy'), t('authorizedSignature')]}
+                labels={[
+                  `${t('receivedBy')}: ${currentUser.username}`,
+                  t('authorizedSignature'),
+                ]}
               />
               <DocumentFooter
                 lang={lang}
@@ -286,22 +318,6 @@ export default function CollectPaymentModal({
                 createdBy={currentUser.username}
               />
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2 justify-end print:hidden">
-            <Button variant="secondary" onClick={onClose}>
-              {t('close')}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => openWhatsApp(receipt.customer.phone, receiptText(receipt))}
-            >
-              <MessageCircle className="w-4 h-4" />
-              {t('sendWhatsApp')}
-            </Button>
-            <Button onClick={printArea}>
-              <Printer className="w-4 h-4" />
-              {t('printReceipt')}
-            </Button>
           </div>
         </div>
       )}

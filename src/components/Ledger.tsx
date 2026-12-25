@@ -17,6 +17,7 @@ import {
   StatCard,
   Field,
   inputClass,
+  MoneyInput,
   Button,
   Modal,
   EmptyState,
@@ -612,13 +613,7 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
             </div>
           )}
           <Field label={`${t('amount')} (UGX)`}>
-            <input
-              className={inputClass}
-              type="number"
-              min="0"
-              value={manualAmount}
-              onChange={(e) => setManualAmount(e.target.value)}
-            />
+            <MoneyInput value={manualAmount} onChange={setManualAmount} />
           </Field>
           <Field label={t('entryDescription')}>
             <input className={inputClass} value={manualDesc} onChange={(e) => setManualDesc(e.target.value)} />
@@ -648,22 +643,10 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
           </Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label={`${t('openingCash')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
-                value={openingCash}
-                onChange={(e) => setOpeningCash(e.target.value)}
-              />
+              <MoneyInput value={openingCash} onChange={setOpeningCash} />
             </Field>
             <Field label={`${t('openingMomo')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
-                value={openingMomo}
-                onChange={(e) => setOpeningMomo(e.target.value)}
-              />
+              <MoneyInput value={openingMomo} onChange={setOpeningMomo} />
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -694,22 +677,10 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
           </div>
           <div className="grid grid-cols-2 gap-4">
             <Field label={`${t('actualCash')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
-                value={actualCash}
-                onChange={(e) => setActualCash(e.target.value)}
-              />
+              <MoneyInput value={actualCash} onChange={setActualCash} />
             </Field>
             <Field label={`${t('actualMomo')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
-                value={actualMomo}
-                onChange={(e) => setActualMomo(e.target.value)}
-              />
+              <MoneyInput value={actualMomo} onChange={setActualMomo} />
             </Field>
           </div>
           {(() => {

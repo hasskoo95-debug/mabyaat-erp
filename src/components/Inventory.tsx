@@ -15,6 +15,7 @@ import {
   CardHeader,
   Field,
   inputClass,
+  MoneyInput,
   Button,
   Modal,
   EmptyState,
@@ -484,30 +485,21 @@ export default function Inventory({ lang, products, movements, customers, curren
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Field label={`${t('unitCost')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
+              <MoneyInput
                 value={form.cost_price}
-                onChange={(e) => setForm({ ...form, cost_price: e.target.value })}
+                onChange={(v) => setForm({ ...form, cost_price: v })}
               />
             </Field>
             <Field label={`${t('regularPrice')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
+              <MoneyInput
                 value={form.regular_price}
-                onChange={(e) => setForm({ ...form, regular_price: e.target.value })}
+                onChange={(v) => setForm({ ...form, regular_price: v })}
               />
             </Field>
             <Field label={`${t('warehousePrice')} (UGX)`}>
-              <input
-                className={inputClass}
-                type="number"
-                min="0"
+              <MoneyInput
                 value={form.warehouse_price}
-                onChange={(e) => setForm({ ...form, warehouse_price: e.target.value })}
+                onChange={(v) => setForm({ ...form, warehouse_price: v })}
               />
             </Field>
           </div>
