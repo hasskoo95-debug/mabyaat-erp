@@ -543,6 +543,7 @@ export default function App() {
                 movements={data.movements}
                 customers={data.customers}
                 currentUser={user}
+                settings={settings}
                 reload={reload}
               />
             )}

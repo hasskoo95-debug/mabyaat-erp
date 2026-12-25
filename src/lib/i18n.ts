@@ -435,6 +435,22 @@ const strings = {
   damageLosses: { ar: 'خسائر التالف والعجز', en: 'Damaged / Stock Loss' },
   lossCostShort: { ar: 'التكلفة', en: 'Cost' },
   adjustmentSaved: { ar: 'تم حفظ التسوية الجردية بنجاح', en: 'Stock adjustment saved' },
+  minStockPacksLabel: {
+    ar: 'الحد الأدنى للتنبيه (بالكرتونة)',
+    en: 'Minimum Stock Alert (in Packs)',
+  },
+  equalsUnits: { ar: 'يعادل', en: 'Equals' },
+  printInventoryCount: { ar: 'طباعة جرد المخزون', en: 'Print Stock Count' },
+  inventoryCountTitle: { ar: 'كشف جرد المخزون', en: 'Inventory Stock Count' },
+  countDate: { ar: 'تاريخ الجرد', en: 'Count Date' },
+  totalValueCost: { ar: 'إجمالي قيمة المخزون بالتكلفة', en: 'Total Value (at Cost)' },
+  totalValueSell: { ar: 'إجمالي قيمة المخزون بسعر البيع', en: 'Total Value (at Selling Price)' },
+  storekeeperSignature: { ar: 'توقيع أمين المخزن', en: 'Storekeeper Signature' },
+  printMovementLog: { ar: 'طباعة السجل', en: 'Print Log' },
+  allProducts: { ar: 'كل الأصناف', en: 'All Products' },
+  balanceBefore: { ar: 'الرصيد قبل', en: 'Before' },
+  balanceAfter: { ar: 'الرصيد بعد', en: 'After' },
+  userLabel: { ar: 'المستخدم', en: 'User' },
 } as const;
 
 export type StringKey = keyof typeof strings;
