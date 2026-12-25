@@ -4,7 +4,7 @@ import { Field, inputClass, MoneyInput, Button, Modal, ErrorBanner, Autocomplete
 import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import { friendlyError } from '../lib/supabase';
 import { settleDebt } from '../lib/api';
-import { openWhatsApp, printElement } from '../lib/helpers';
+import { openWhatsApp, parseFormattedNumber, printElement } from '../lib/helpers';
 import type { AccountType, AppUser, CollectionReceipt, Customer, CompanySettings, Lang } from '../lib/types';
 import { formatReceiptNumber } from '../lib/types';
 import {
@@ -76,7 +76,7 @@ export default function CollectPaymentModal({
     [customers, lang],
   );
 
-  const amountNum = Math.max(0, Number(amount) || 0);
+  const amountNum = Math.max(0, parseFormattedNumber(amount));
 
   const submit = async () => {
     if (!selected) return;
@@ -95,7 +95,7 @@ export default function CollectPaymentModal({
         created_by: currentUser.username,
       });
       const nowIso = new Date().toISOString();
-      const remainingAfter = Math.max(selected.unpaid_debt - amountNum, 0);
+      const remainingAfter = Math.max(parseFormattedNumber(selected.unpaid_debt) - amountNum, 0);
       setDoneNo(res.offline ? -1 : res.receiptNo);
       setDoneOfflineRef(res.offline ? res.client_ref : null);
       setDoneDate(nowIso);

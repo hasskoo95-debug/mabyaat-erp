@@ -42,7 +42,7 @@ import {
   returnInvoiceItems,
   deleteInvoice,
 } from '../lib/api';
-import { downloadCsv, openWhatsApp, printElement, todayISO } from '../lib/helpers';
+import { downloadCsv, openWhatsApp, parseFormattedNumber, printElement, todayISO } from '../lib/helpers';
 import type {
   AccountType,
   AppUser,
@@ -65,6 +65,7 @@ interface Props {
   settings: CompanySettings | null;
   reload: () => Promise<void>;
   onOfflineQueued?: () => void;
+  onDebtCollectedLocal?: (customerId: string, amount: number) => void;
 }
 
 interface Line {
@@ -86,6 +87,7 @@ export default function Invoices({
   settings,
   reload,
   onOfflineQueued,
+  onDebtCollectedLocal,
 }: Props) {
   const t = (k: Parameters<typeof T>[1]) => T(lang, k);
   const isAdmin = currentUser.role === 'admin';
@@ -124,7 +126,7 @@ export default function Invoices({
   const lineCalc = (line: Line) => {
     const p = products.find((x) => x.id === line.product_id);
     if (!p) return { qtyUnits: 0, unitPrice: 0, subtotal: 0, stock: 0, name: '' };
-    const n = Math.max(0, Math.floor(Number(line.qty) || 0));
+    const n = Math.max(0, Math.floor(parseFormattedNumber(line.qty)));
     const qtyUnits = line.mode === 'pack' ? n * p.units_per_pack : n;
     const unitPrice = line.tier === 'warehouse' ? p.warehouse_price : p.regular_price;
     return { qtyUnits, unitPrice, subtotal: qtyUnits * unitPrice, stock: p.stock_units, name: p.name };
@@ -154,12 +156,12 @@ export default function Invoices({
 
   const subtotal = lines.reduce((s, l) => s + lineCalc(l).subtotal, 0);
   const discount = Math.round(
-    (subtotal * Math.min(100, Math.max(0, Number(discountPercent) || 0))) / 100,
+    (subtotal * Math.min(100, Math.max(0, parseFormattedNumber(discountPercent)))) / 100,
   );
   const total = subtotal - discount;
 
-  const paidCashNum = Math.max(0, Number(paidCash) || 0);
-  const paidMomoNum = Math.max(0, Number(paidMomo) || 0);
+  const paidCashNum = Math.max(0, parseFormattedNumber(paidCash));
+  const paidMomoNum = Math.max(0, parseFormattedNumber(paidMomo));
   const totalPaidPartial = paidCashNum + paidMomoNum;
   const remainingDebt =
     paymentMethod === 'credit'
@@ -218,13 +220,13 @@ export default function Invoices({
       return;
     }
     const items = lines
-      .filter((l) => l.product_id && Math.floor(Number(l.qty) || 0) > 0)
+      .filter((l) => l.product_id && Math.floor(parseFormattedNumber(l.qty)) > 0)
       .map((l) => {
         const c = lineCalc(l);
         return {
           product_id: l.product_id,
-          packs: l.mode === 'pack' ? Math.floor(Number(l.qty)) : 0,
-          units: l.mode === 'unit' ? Math.floor(Number(l.qty)) : 0,
+          packs: l.mode === 'pack' ? Math.floor(parseFormattedNumber(l.qty)) : 0,
+          units: l.mode === 'unit' ? Math.floor(parseFormattedNumber(l.qty)) : 0,
           unit_price: c.unitPrice,
           tier: l.tier,
         };
@@ -262,7 +264,7 @@ export default function Invoices({
       const res = await createInvoice({
         customer_id: customerId,
         payment_method: paymentMethod,
-        discount_percent: Math.min(100, Math.max(0, Number(discountPercent) || 0)),
+        discount_percent: Math.min(100, Math.max(0, parseFormattedNumber(discountPercent))),
         payment_reference: momoRef.trim(),
         items,
         paid_amount: finalPaidAmount,
@@ -1272,7 +1274,8 @@ export default function Invoices({
           currentUser={currentUser}
           settings={settings}
           onClose={() => setShowCollect(false)}
-          onCollected={() => {
+          onCollected={(rec, cust) => {
+            onDebtCollectedLocal?.(cust.id, rec.amount);
             void reload();
           }}
           onOfflineQueued={onOfflineQueued}

@@ -25,9 +25,18 @@ export function downloadJson(filename: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+export function parseFormattedNumber(raw: string | number | null | undefined): number {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (raw == null) return 0;
+  const cleaned = String(raw).replace(/,/g, '').replace(/[^0-9.-]/g, '').trim();
+  if (!cleaned || cleaned === '-' || cleaned === '.') return 0;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function parseMoneyInput(raw: string): string {
   // Strip commas, spaces, and any non-numeric characters except a single dot
-  const cleaned = String(raw ?? '').replace(/[^0-9.]/g, '');
+  const cleaned = String(raw ?? '').replace(/,/g, '').replace(/[^0-9.]/g, '');
   const parts = cleaned.split('.');
   if (parts.length <= 1) return cleaned;
   return `${parts[0]}.${parts.slice(1).join('')}`;

@@ -23,7 +23,7 @@ import {
   SearchInput,
 } from './ui';
 import { t as T, fmtMoney, fmtDate, fmtNumber } from '../lib/i18n';
-import { downloadCsv } from '../lib/helpers';
+import { downloadCsv, parseFormattedNumber } from '../lib/helpers';
 import { friendlyError } from '../lib/supabase';
 import { insertProduct, updateProduct, deleteProduct, restock, nextProductCode } from '../lib/api';
 import type { Lang, Product, StockMovement, Customer, AppUser } from '../lib/types';
@@ -137,8 +137,8 @@ export default function Inventory({ lang, products, movements, customers, curren
       setError(t('required'));
       return;
     }
-    const unitsPerPack = Math.max(1, Math.floor(Number(form.units_per_pack) || 1));
-    const codeNum = form.product_code.trim() === '' ? null : Math.floor(Number(form.product_code));
+    const unitsPerPack = Math.max(1, Math.floor(parseFormattedNumber(form.units_per_pack) || 1));
+    const codeNum = form.product_code.trim() === '' ? null : Math.floor(parseFormattedNumber(form.product_code));
     if (form.product_code.trim() !== '' && (codeNum == null || Number.isNaN(codeNum) || codeNum < 0)) {
       setError(t('required'));
       return;
@@ -148,15 +148,15 @@ export default function Inventory({ lang, products, movements, customers, curren
       name: form.name.trim(),
       pack_type: form.pack_type.trim(),
       units_per_pack: unitsPerPack,
-      size_value: Number(form.size_value) || 0,
+      size_value: parseFormattedNumber(form.size_value),
       size_unit: form.size_unit,
-      cost_price: Math.max(0, Number(form.cost_price) || 0),
-      regular_price: Math.max(0, Number(form.regular_price) || 0),
-      warehouse_price: Math.max(0, Number(form.warehouse_price) || 0),
+      cost_price: Math.max(0, parseFormattedNumber(form.cost_price)),
+      regular_price: Math.max(0, parseFormattedNumber(form.regular_price)),
+      warehouse_price: Math.max(0, parseFormattedNumber(form.warehouse_price)),
       stock_units:
-        Math.max(0, Math.floor(Number(form.stock_packs) || 0)) * unitsPerPack +
-        Math.max(0, Math.floor(Number(form.stock_loose) || 0)),
-      min_stock_units: Math.max(0, Math.floor(Number(form.min_stock_units) || 0)),
+        Math.max(0, Math.floor(parseFormattedNumber(form.stock_packs))) * unitsPerPack +
+        Math.max(0, Math.floor(parseFormattedNumber(form.stock_loose))),
+      min_stock_units: Math.max(0, Math.floor(parseFormattedNumber(form.min_stock_units))),
     };
     setBusy(true);
     try {

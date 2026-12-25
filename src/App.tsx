@@ -315,6 +315,20 @@ export default function App() {
     setUser(next);
   };
 
+  const onDebtCollectedLocal = useCallback((customerId: string, amount: number) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        customers: prev.customers.map((c) =>
+          c.id === customerId
+            ? { ...c, unpaid_debt: Math.max(0, Number(c.unpaid_debt) - amount) }
+            : c,
+        ),
+      };
+    });
+  }, []);
+
   const exportBackup = () => {
     if (!data) return;
     downloadJson(`mabyaat-backup-${todayISO()}.json`, {
@@ -542,6 +556,7 @@ export default function App() {
                 settings={settings}
                 reload={reload}
                 onOfflineQueued={() => void refreshPendingCount()}
+                onDebtCollectedLocal={onDebtCollectedLocal}
               />
             )}
             {tab === 'invoices' && (
@@ -554,6 +569,7 @@ export default function App() {
                 settings={settings}
                 reload={reload}
                 onOfflineQueued={() => void refreshPendingCount()}
+                onDebtCollectedLocal={onDebtCollectedLocal}
               />
             )}
             {tab === 'ledger' && (

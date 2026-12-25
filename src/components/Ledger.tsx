@@ -27,7 +27,7 @@ import {
 import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import { friendlyError } from '../lib/supabase';
 import { ledgerManual, ledgerUpdateManual, ledgerDeleteManual, closeDay, unlockDay } from '../lib/api';
-import { downloadCsv, todayISO } from '../lib/helpers';
+import { downloadCsv, parseFormattedNumber, todayISO } from '../lib/helpers';
 import type {
   AccountType,
   AppUser,
@@ -121,7 +121,7 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
 
   const doManual = async () => {
     setError('');
-    const amount = Number(manualAmount);
+    const amount = parseFormattedNumber(manualAmount);
     if (!amount || amount <= 0) {
       setError(t('required'));
       return;
@@ -210,8 +210,8 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
   }, [ledger, closeDate]);
 
   const expectedForDate = useMemo(() => {
-    const opC = Number(openingCash) || 0;
-    const opM = Number(openingMomo) || 0;
+    const opC = parseFormattedNumber(openingCash);
+    const opM = parseFormattedNumber(openingMomo);
     return {
       cash: opC + dayStats.inCash - dayStats.outCash,
       momo: opM + dayStats.inMomo - dayStats.outMomo,
@@ -220,9 +220,9 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
 
   const doClose = async () => {
     setError('');
-    const ac = Number(actualCash);
-    const am = Number(actualMomo);
-    if (Number.isNaN(ac) || Number.isNaN(am)) {
+    const ac = parseFormattedNumber(actualCash);
+    const am = parseFormattedNumber(actualMomo);
+    if (actualCash.trim() === '' || actualMomo.trim() === '') {
       setError(t('required'));
       return;
     }
@@ -231,8 +231,8 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
       await closeDay({
         caller: currentUser.username,
         close_date: closeDate,
-        opening_cash: Number(openingCash) || 0,
-        opening_momo: Number(openingMomo) || 0,
+        opening_cash: parseFormattedNumber(openingCash),
+        opening_momo: parseFormattedNumber(openingMomo),
         expected_cash: expectedForDate.cash,
         expected_momo: expectedForDate.momo,
         actual_cash: ac,
@@ -684,8 +684,8 @@ export default function Ledger({ lang, ledger, dayCloses, currentUser, reload }:
             </Field>
           </div>
           {(() => {
-            const diffCash = (Number(actualCash) || 0) - expectedForDate.cash;
-            const diffMomo = (Number(actualMomo) || 0) - expectedForDate.momo;
+            const diffCash = parseFormattedNumber(actualCash) - expectedForDate.cash;
+            const diffMomo = parseFormattedNumber(actualMomo) - expectedForDate.momo;
             const diff = diffCash + diffMomo;
             return (
               <div

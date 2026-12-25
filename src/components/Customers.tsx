@@ -38,7 +38,7 @@ import {
 import { t as T, fmtMoney, fmtDate } from '../lib/i18n';
 import { friendlyError } from '../lib/supabase';
 import { insertCustomer, updateCustomer, deleteCustomer } from '../lib/api';
-import { downloadCsv, openWhatsApp, printElement, todayISO } from '../lib/helpers';
+import { downloadCsv, openWhatsApp, parseFormattedNumber, printElement, todayISO } from '../lib/helpers';
 import type {
   AppUser,
   CollectionReceipt,
@@ -58,6 +58,7 @@ interface Props {
   settings: CompanySettings | null;
   reload: () => Promise<void>;
   onOfflineQueued?: () => void;
+  onDebtCollectedLocal?: (customerId: string, amount: number) => void;
 }
 
 interface HistoryEntry {
@@ -75,6 +76,7 @@ export default function Customers({
   settings,
   reload,
   onOfflineQueued,
+  onDebtCollectedLocal,
 }: Props) {
   const t = (k: Parameters<typeof T>[1]) => T(lang, k);
   const isAdmin = currentUser.role === 'admin';
@@ -205,7 +207,7 @@ export default function Customers({
       shop_name: form.shop_name.trim(),
       name: form.name.trim(),
       phone: form.phone.trim(),
-      credit_limit: Math.max(0, Number(form.credit_limit) || 0),
+      credit_limit: Math.max(0, parseFormattedNumber(form.credit_limit)),
     };
     setBusy(true);
     try {
@@ -595,7 +597,8 @@ export default function Customers({
           settings={settings}
           initialCustomerId={collectForId}
           onClose={() => setCollectForId(null)}
-          onCollected={() => {
+          onCollected={(rec, cust) => {
+            onDebtCollectedLocal?.(cust.id, rec.amount);
             void reload();
           }}
           onOfflineQueued={onOfflineQueued}
