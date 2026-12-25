@@ -15,7 +15,12 @@ export type AccountType = 'cash' | 'mobile_money';
 export type EntryType = 'deposit' | 'withdrawal';
 export type EntrySource = 'manual' | 'invoice' | 'debt_settlement' | 'refund';
 export type LedgerCategory = 'operating_expense' | 'personal_withdrawal' | 'capital' | 'other';
-export type MovementType = 'stock_in' | 'sale' | 'sale_return';
+export type MovementType =
+  | 'stock_in'
+  | 'sale'
+  | 'sale_return'
+  | 'adjustment_loss'
+  | 'adjustment_surplus';
 export type SizeUnit = 'ml' | 'L' | 'g' | 'kg';
 
 export interface AppUser {
@@ -105,6 +110,8 @@ export interface StockMovement {
   packs: number;
   units: number;
   quantity_units: number;
+  unit_cost?: number;
+  total_cost?: number;
   note: string;
   customer_id: string | null;
   invoice_id: string | null;

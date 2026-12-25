@@ -251,6 +251,26 @@ export async function restock(
   if (error) throw new Error(error.message);
 }
 
+export async function adjustStock(args: {
+  caller: string;
+  product_id: string;
+  type: 'adjustment_loss' | 'adjustment_surplus';
+  packs: number;
+  units: number;
+  note: string;
+}): Promise<number> {
+  const { data, error } = await supabase.rpc('adjust_stock', {
+    p_caller: args.caller,
+    p_product_id: args.product_id,
+    p_type: args.type,
+    p_packs: args.packs,
+    p_units: args.units,
+    p_note: args.note,
+  });
+  if (error) throw new Error(error.message);
+  return Number(data) || 0;
+}
+
 export async function insertCustomer(values: {
   shop_name: string;
   name: string;

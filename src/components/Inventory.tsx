@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   ClipboardList,
   FileSpreadsheet,
+  Scale,
 } from 'lucide-react';
 import {
   Card,
@@ -25,7 +26,7 @@ import {
 import { t as T, fmtMoney, fmtDate, fmtNumber } from '../lib/i18n';
 import { downloadCsv, parseFormattedNumber } from '../lib/helpers';
 import { friendlyError } from '../lib/supabase';
-import { insertProduct, updateProduct, deleteProduct, restock, nextProductCode } from '../lib/api';
+import { insertProduct, updateProduct, deleteProduct, restock, adjustStock, nextProductCode } from '../lib/api';
 import type { Lang, Product, StockMovement, Customer, AppUser } from '../lib/types';
 
 interface Props {
@@ -71,6 +72,15 @@ export default function Inventory({ lang, products, movements, customers, curren
   const [restockError, setRestockError] = useState('');
   const [showLog, setShowLog] = useState(false);
   const [logProductId, setLogProductId] = useState<string | null>(null);
+
+  // Stock adjustment (damaged/loss or surplus)
+  const [adjustFor, setAdjustFor] = useState<Product | null>(null);
+  const [adjustType, setAdjustType] = useState<'adjustment_loss' | 'adjustment_surplus'>('adjustment_loss');
+  const [adjustPacks, setAdjustPacks] = useState('');
+  const [adjustUnits, setAdjustUnits] = useState('');
+  const [adjustNote, setAdjustNote] = useState('');
+  const [adjustError, setAdjustError] = useState('');
+  const [adjustBusy, setAdjustBusy] = useState(false);
 
   const visibleMovements = logProductId
     ? movements.filter((m) => m.product_id === logProductId)
@@ -207,6 +217,44 @@ export default function Inventory({ lang, products, movements, customers, curren
       await reload();
     } catch (e) {
       setRestockError(friendlyError((e as Error).message, lang));
+    }
+  };
+
+  const doAdjust = async () => {
+    if (!adjustFor) return;
+    setAdjustError('');
+    const packs = Math.max(0, Math.floor(parseFormattedNumber(adjustPacks)));
+    const units = Math.max(0, Math.floor(parseFormattedNumber(adjustUnits)));
+    if (packs + units <= 0) {
+      setAdjustError(t('required'));
+      return;
+    }
+    const totalUnits = packs * adjustFor.units_per_pack + units;
+    if (adjustType === 'adjustment_loss' && totalUnits > adjustFor.stock_units) {
+      setAdjustError(
+        `${t('insufficientStockWarning')} (${t('available')}: ${fmtNumber(lang, adjustFor.stock_units)})`,
+      );
+      return;
+    }
+    setAdjustBusy(true);
+    try {
+      await adjustStock({
+        caller: currentUser.username,
+        product_id: adjustFor.id,
+        type: adjustType,
+        packs,
+        units,
+        note: adjustNote.trim(),
+      });
+      setAdjustFor(null);
+      setAdjustPacks('');
+      setAdjustUnits('');
+      setAdjustNote('');
+      await reload();
+    } catch (e) {
+      setAdjustError(friendlyError((e as Error).message, lang));
+    } finally {
+      setAdjustBusy(false);
     }
   };
 
@@ -413,6 +461,21 @@ export default function Inventory({ lang, products, movements, customers, curren
                           </button>
                           {isAdmin && (
                             <>
+                              <button
+                                onClick={() => {
+                                  setAdjustFor(p);
+                                  setAdjustType('adjustment_loss');
+                                  setAdjustPacks('');
+                                  setAdjustUnits('');
+                                  setAdjustNote('');
+                                  setAdjustError('');
+                                }}
+                                className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 transition"
+                                aria-label={t('stockAdjustment')}
+                                title={t('stockAdjustment')}
+                              >
+                                <Scale className="w-4 h-4" />
+                              </button>
                               <button
                                 onClick={() => {
                                   setRestockFor(p);
@@ -638,6 +701,100 @@ export default function Inventory({ lang, products, movements, customers, curren
       </Modal>
 
       <Modal
+        open={!!adjustFor}
+        onClose={() => setAdjustFor(null)}
+        title={`${t('stockAdjustment')} — ${adjustFor?.name ?? ''}`}
+      >
+        {adjustFor && (() => {
+          const adjPacks = Math.max(0, Math.floor(parseFormattedNumber(adjustPacks)));
+          const adjUnits = Math.max(0, Math.floor(parseFormattedNumber(adjustUnits)));
+          const adjTotalUnits = adjPacks * adjustFor.units_per_pack + adjUnits;
+          const adjCost = adjTotalUnits * (adjustFor.cost_price ?? 0);
+          return (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-600">
+                {t('currentStock')}:{' '}
+                <strong className="text-slate-900" dir="ltr">
+                  {fmtNumber(lang, adjustFor.stock_units)} {t('unitsSold')}
+                </strong>
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('adjustment_loss')}
+                  className={`rounded-lg border px-3 py-2.5 text-xs sm:text-sm font-medium transition ${
+                    adjustType === 'adjustment_loss'
+                      ? 'border-rose-500 bg-rose-50 text-rose-700'
+                      : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {t('adjustmentLoss')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('adjustment_surplus')}
+                  className={`rounded-lg border px-3 py-2.5 text-xs sm:text-sm font-medium transition ${
+                    adjustType === 'adjustment_surplus'
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {t('adjustmentSurplus')}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <Field label={t('packsCount')}>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min="0"
+                    value={adjustPacks}
+                    onChange={(e) => setAdjustPacks(e.target.value)}
+                  />
+                </Field>
+                <Field label={t('looseUnits')}>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min="0"
+                    value={adjustUnits}
+                    onChange={(e) => setAdjustUnits(e.target.value)}
+                  />
+                </Field>
+              </div>
+              {adjustType === 'adjustment_loss' && adjTotalUnits > 0 && (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs sm:text-sm text-rose-800 flex items-center justify-between">
+                  <span>{t('estimatedLossCost')}</span>
+                  <strong dir="ltr">{fmtMoney(lang, adjCost)}</strong>
+                </div>
+              )}
+              <Field label={t('adjustmentReason')}>
+                <input
+                  className={inputClass}
+                  value={adjustNote}
+                  onChange={(e) => setAdjustNote(e.target.value)}
+                />
+              </Field>
+              {adjustError && <ErrorBanner message={adjustError} />}
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="secondary" onClick={() => setAdjustFor(null)}>
+                  {t('cancel')}
+                </Button>
+                <Button
+                  variant={adjustType === 'adjustment_loss' ? 'danger' : 'primary'}
+                  onClick={doAdjust}
+                  disabled={adjustBusy}
+                >
+                  <Scale className="w-4 h-4" />
+                  {t('save')}
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <Modal
         open={showLog}
         size="xl"
         onClose={() => {
@@ -675,19 +832,27 @@ export default function Inventory({ lang, products, movements, customers, curren
                     </td>
                     <td className="px-2 py-2">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                        className={`rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
                           m.movement_type === 'stock_in'
                             ? 'bg-emerald-50 text-emerald-700'
                             : m.movement_type === 'sale'
                               ? 'bg-sky-50 text-sky-700'
-                              : 'bg-amber-50 text-amber-700'
+                              : m.movement_type === 'sale_return'
+                                ? 'bg-amber-50 text-amber-700'
+                                : m.movement_type === 'adjustment_loss'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-teal-100 text-teal-800'
                         }`}
                       >
                         {m.movement_type === 'stock_in'
                           ? t('stockIn')
                           : m.movement_type === 'sale'
                             ? t('sale')
-                            : t('saleReturn')}
+                            : m.movement_type === 'sale_return'
+                              ? t('saleReturn')
+                              : m.movement_type === 'adjustment_loss'
+                                ? t('adjustmentLoss')
+                                : t('adjustmentSurplus')}
                       </span>
                     </td>
                     <td className="px-2 py-2 text-slate-700" dir="ltr">

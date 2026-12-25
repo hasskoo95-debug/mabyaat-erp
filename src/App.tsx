@@ -578,6 +578,7 @@ export default function App() {
                 ledger={data.ledger}
                 dayCloses={data.dayCloses}
                 currentUser={user}
+                settings={settings}
                 reload={reload}
               />
             )}
@@ -586,6 +587,8 @@ export default function App() {
                 lang={lang}
                 invoices={data.invoices}
                 ledger={data.ledger}
+                movements={data.movements}
+                products={data.products}
                 settings={settings}
                 isAdmin={isAdmin}
               />

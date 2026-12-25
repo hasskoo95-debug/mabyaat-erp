@@ -32,13 +32,23 @@ import {
   inRange,
   fmtDateForReport,
 } from '../lib/helpers';
-import type { CompanySettings, Invoice, Lang, LedgerEntry, PaymentMethod } from '../lib/types';
+import type {
+  CompanySettings,
+  Invoice,
+  Lang,
+  LedgerEntry,
+  PaymentMethod,
+  Product,
+  StockMovement,
+} from '../lib/types';
 import { formatInvoiceNumber } from '../lib/types';
 
 interface Props {
   lang: Lang;
   invoices: Invoice[];
   ledger?: LedgerEntry[];
+  movements?: StockMovement[];
+  products?: Product[];
   settings?: CompanySettings | null;
   isAdmin?: boolean;
 }
@@ -47,6 +57,8 @@ export default function Reports({
   lang,
   invoices,
   ledger = [],
+  movements = [],
+  products = [],
   settings = null,
   isAdmin = true,
 }: Props) {
@@ -178,12 +190,25 @@ export default function Reports({
       .filter((e) => e.source === 'manual' && e.entry_type === 'withdrawal')
       .reduce((s, e) => s + e.amount, 0);
 
+    // Stock damage / shortage losses in the period
+    const damageLosses = movements
+      .filter(
+        (m) =>
+          m.movement_type === 'adjustment_loss' &&
+          inRange(m.created_at, bounds.start, bounds.end),
+      )
+      .reduce((s, m) => {
+        if (m.total_cost && Number(m.total_cost) > 0) return s + Number(m.total_cost);
+        const prod = products.find((p) => p.id === m.product_id);
+        return s + m.quantity_units * (prod?.cost_price ?? 0);
+      }, 0);
+
     const cashLiquidity = salesCash + collectionsCash - refundsCash;
     const momoLiquidity = salesMomo + collectionsMomo - refundsMomo;
     const remainingCredit = Math.max(0, salesCredit - collections);
 
     const grossProfit = sales - cogs;
-    const netProfit = grossProfit - operatingExpenses;
+    const netProfit = grossProfit - operatingExpenses - damageLosses;
     const profitMargin = sales > 0 ? (grossProfit / sales) * 100 : 0;
 
     return {
@@ -201,9 +226,10 @@ export default function Reports({
       profitMargin,
       operatingExpenses,
       personalWithdrawals,
+      damageLosses,
       totalManualWithdrawals,
     };
-  }, [periodInvoices, ledger, bounds]);
+  }, [periodInvoices, ledger, movements, products, bounds]);
 
   const methodLabel = (m: PaymentMethod) =>
     m === 'cash'
@@ -438,6 +464,12 @@ export default function Reports({
                 <StatCard
                   label={t('operatingExpense')}
                   value={fmtMoney(lang, summary.operatingExpenses)}
+                  icon={<ArrowUpFromLine className="w-5 h-5" />}
+                  tone="rose"
+                />
+                <StatCard
+                  label={t('damageLosses')}
+                  value={fmtMoney(lang, summary.damageLosses)}
                   icon={<ArrowUpFromLine className="w-5 h-5" />}
                   tone="rose"
                 />
